@@ -166,6 +166,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     const BlobType BlobType::BlockBlob("BlockBlob");
     const BlobType BlobType::PageBlob("PageBlob");
     const BlobType BlobType::AppendBlob("AppendBlob");
+    const DownloadHint DownloadHint::Layout("layout");
     const DeleteSnapshotsOption DeleteSnapshotsOption::IncludeSnapshots("include");
     const DeleteSnapshotsOption DeleteSnapshotsOption::OnlySnapshots("only");
     const ScheduleBlobExpiryOriginType ScheduleBlobExpiryOriginType::NeverExpire("NeverExpire");
@@ -380,7 +381,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       request.SetHeader("Content-Length", std::to_string(requestBody.Length()));
       request.GetUrl().AppendQueryParameter("restype", "service");
       request.GetUrl().AppendQueryParameter("comp", "properties");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Accepted)
@@ -400,7 +401,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
       request.GetUrl().AppendQueryParameter("restype", "service");
       request.GetUrl().AppendQueryParameter("comp", "properties");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       (void)options;
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
@@ -411,6 +412,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::BlobServiceProperties response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -696,7 +698,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
       request.GetUrl().AppendQueryParameter("restype", "service");
       request.GetUrl().AppendQueryParameter("comp", "stats");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       (void)options;
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
@@ -707,6 +709,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::ServiceStatistics response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -796,7 +799,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             _internal::UrlEncodeQueryParameter(
                 ListBlobContainersIncludeFlagsToString(options.Include.Value())));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -806,6 +809,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::_detail::ListBlobContainersResult response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -1088,7 +1092,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       request.SetHeader("Content-Length", std::to_string(requestBody.Length()));
       request.GetUrl().AppendQueryParameter("restype", "service");
       request.GetUrl().AppendQueryParameter("comp", "userdelegationkey");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -1098,6 +1102,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::UserDelegationKey response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -1211,7 +1216,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
       request.GetUrl().AppendQueryParameter("restype", "account");
       request.GetUrl().AppendQueryParameter("comp", "properties");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       (void)options;
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
@@ -1241,7 +1246,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("Content-Type", options.MultipartContentType);
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Accepted)
@@ -1262,7 +1267,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
       request.GetUrl().AppendQueryParameter("comp", "blobs");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.Where.HasValue() && !options.Where.Value().empty())
       {
         request.GetUrl().AppendQueryParameter(
@@ -1287,6 +1292,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::_detail::FindBlobsByTagsResult response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -1418,7 +1424,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-blob-public-access", options.Access.ToString());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.DefaultEncryptionScope.HasValue()
           && !options.DefaultEncryptionScope.Value().empty())
       {
@@ -1455,7 +1461,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -1533,7 +1539,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             "If-Unmodified-Since",
             options.IfUnmodifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Accepted)
@@ -1567,7 +1573,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             "If-Modified-Since",
             options.IfModifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -1594,7 +1600,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -1604,6 +1610,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::BlobContainerAccessPolicy response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -1763,7 +1770,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             "If-Unmodified-Since",
             options.IfUnmodifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -1786,7 +1793,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Put, url);
       request.GetUrl().AppendQueryParameter("restype", "container");
       request.GetUrl().AppendQueryParameter("comp", "undelete");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.DeletedContainerName.HasValue() && !options.DeletedContainerName.Value().empty())
       {
         request.SetHeader("x-ms-deleted-container-name", options.DeletedContainerName.Value());
@@ -1816,7 +1823,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Put, url);
       request.GetUrl().AppendQueryParameter("restype", "container");
       request.GetUrl().AppendQueryParameter("comp", "rename");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (!options.SourceContainerName.empty())
       {
         request.SetHeader("x-ms-source-container-name", options.SourceContainerName);
@@ -1850,7 +1857,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("Content-Type", options.MultipartContentType);
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Accepted)
@@ -1872,7 +1879,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
       request.GetUrl().AppendQueryParameter("restype", "container");
       request.GetUrl().AppendQueryParameter("comp", "blobs");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.Where.HasValue() && !options.Where.Value().empty())
       {
         request.GetUrl().AppendQueryParameter(
@@ -1897,6 +1904,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::_detail::FindBlobsByTagsResult response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -2042,7 +2050,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             "If-Unmodified-Since",
             options.IfUnmodifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Created)
@@ -2083,7 +2091,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             "If-Unmodified-Since",
             options.IfUnmodifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -2123,7 +2131,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             "If-Unmodified-Since",
             options.IfUnmodifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -2164,7 +2172,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             "If-Unmodified-Since",
             options.IfUnmodifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Accepted)
@@ -2209,7 +2217,7 @@ namespace Azure { namespace Storage { namespace Blobs {
             "If-Unmodified-Since",
             options.IfUnmodifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -2230,7 +2238,7 @@ namespace Azure { namespace Storage { namespace Blobs {
         const ListBlobContainerBlobsOptions& options,
         const Core::Context& context)
     {
-      auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
+      auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url, false);
       request.GetUrl().AppendQueryParameter("restype", "container");
       request.GetUrl().AppendQueryParameter("comp", "list");
       if (options.Prefix.HasValue() && !options.Prefix.Value().empty())
@@ -2261,7 +2269,16 @@ namespace Azure { namespace Storage { namespace Blobs {
         request.GetUrl().AppendQueryParameter(
             "startFrom", _internal::UrlEncodeQueryParameter(options.StartFrom.Value()));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
+      if (options.Accept.HasValue() && !options.Accept.Value().empty())
+      {
+        request.SetHeader("Accept", options.Accept.Value());
+      }
+      if (options.EndBefore.HasValue() && !options.EndBefore.Value().empty())
+      {
+        request.GetUrl().AppendQueryParameter(
+            "endBefore", _internal::UrlEncodeQueryParameter(options.EndBefore.Value()));
+      }
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -2269,657 +2286,18 @@ namespace Azure { namespace Storage { namespace Blobs {
         throw StorageException::CreateFromResponse(std::move(pRawResponse));
       }
       Models::_detail::ListBlobsResult response;
-      {
-        const auto& responseBody = pRawResponse->GetBody();
-        _internal::XmlReader reader(
-            reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
-        enum class XmlTagEnum
-        {
-          kUnknown,
-          kEnumerationResults,
-          kPrefix,
-          kNextMarker,
-          kBlobs,
-          kBlob,
-          kName,
-          kDeleted,
-          kSnapshot,
-          kVersionId,
-          kIsCurrentVersion,
-          kProperties,
-          kCreationTime,
-          kLastModified,
-          kEtag,
-          kXMsBlobSequenceNumber,
-          kLeaseStatus,
-          kLeaseState,
-          kLeaseDuration,
-          kCopyId,
-          kCopyStatus,
-          kCopySource,
-          kCopyProgress,
-          kCopyCompletionTime,
-          kCopyStatusDescription,
-          kServerEncrypted,
-          kIncrementalCopy,
-          kCopyDestinationSnapshot,
-          kDeletedTime,
-          kRemainingRetentionDays,
-          kAccessTier,
-          kAccessTierInferred,
-          kArchiveStatus,
-          kSmartAccessTier,
-          kCustomerProvidedKeySha256,
-          kEncryptionScope,
-          kAccessTierChangeTime,
-          kExpiryTime,
-          kSealed,
-          kRehydratePriority,
-          kLastAccessTime,
-          kLegalHold,
-          kContentType,
-          kContentEncoding,
-          kContentLanguage,
-          kContentMD5,
-          kContentDisposition,
-          kCacheControl,
-          kMetadata,
-          kTags,
-          kTagSet,
-          kTag,
-          kKey,
-          kValue,
-          kOrMetadata,
-          kImmutabilityPolicyUntilDate,
-          kImmutabilityPolicyMode,
-          kHasVersionsOnly,
-          kContentLength,
-          kBlobType,
-          kDeletionId,
-        };
-        const std::unordered_map<std::string, XmlTagEnum> XmlTagEnumMap{
-            {"EnumerationResults", XmlTagEnum::kEnumerationResults},
-            {"Prefix", XmlTagEnum::kPrefix},
-            {"NextMarker", XmlTagEnum::kNextMarker},
-            {"Blobs", XmlTagEnum::kBlobs},
-            {"Blob", XmlTagEnum::kBlob},
-            {"Name", XmlTagEnum::kName},
-            {"Deleted", XmlTagEnum::kDeleted},
-            {"Snapshot", XmlTagEnum::kSnapshot},
-            {"VersionId", XmlTagEnum::kVersionId},
-            {"IsCurrentVersion", XmlTagEnum::kIsCurrentVersion},
-            {"Properties", XmlTagEnum::kProperties},
-            {"Creation-Time", XmlTagEnum::kCreationTime},
-            {"Last-Modified", XmlTagEnum::kLastModified},
-            {"Etag", XmlTagEnum::kEtag},
-            {"x-ms-blob-sequence-number", XmlTagEnum::kXMsBlobSequenceNumber},
-            {"LeaseStatus", XmlTagEnum::kLeaseStatus},
-            {"LeaseState", XmlTagEnum::kLeaseState},
-            {"LeaseDuration", XmlTagEnum::kLeaseDuration},
-            {"CopyId", XmlTagEnum::kCopyId},
-            {"CopyStatus", XmlTagEnum::kCopyStatus},
-            {"CopySource", XmlTagEnum::kCopySource},
-            {"CopyProgress", XmlTagEnum::kCopyProgress},
-            {"CopyCompletionTime", XmlTagEnum::kCopyCompletionTime},
-            {"CopyStatusDescription", XmlTagEnum::kCopyStatusDescription},
-            {"ServerEncrypted", XmlTagEnum::kServerEncrypted},
-            {"IncrementalCopy", XmlTagEnum::kIncrementalCopy},
-            {"CopyDestinationSnapshot", XmlTagEnum::kCopyDestinationSnapshot},
-            {"DeletedTime", XmlTagEnum::kDeletedTime},
-            {"RemainingRetentionDays", XmlTagEnum::kRemainingRetentionDays},
-            {"AccessTier", XmlTagEnum::kAccessTier},
-            {"AccessTierInferred", XmlTagEnum::kAccessTierInferred},
-            {"ArchiveStatus", XmlTagEnum::kArchiveStatus},
-            {"SmartAccessTier", XmlTagEnum::kSmartAccessTier},
-            {"CustomerProvidedKeySha256", XmlTagEnum::kCustomerProvidedKeySha256},
-            {"EncryptionScope", XmlTagEnum::kEncryptionScope},
-            {"AccessTierChangeTime", XmlTagEnum::kAccessTierChangeTime},
-            {"Expiry-Time", XmlTagEnum::kExpiryTime},
-            {"Sealed", XmlTagEnum::kSealed},
-            {"RehydratePriority", XmlTagEnum::kRehydratePriority},
-            {"LastAccessTime", XmlTagEnum::kLastAccessTime},
-            {"LegalHold", XmlTagEnum::kLegalHold},
-            {"Content-Type", XmlTagEnum::kContentType},
-            {"Content-Encoding", XmlTagEnum::kContentEncoding},
-            {"Content-Language", XmlTagEnum::kContentLanguage},
-            {"Content-MD5", XmlTagEnum::kContentMD5},
-            {"Content-Disposition", XmlTagEnum::kContentDisposition},
-            {"Cache-Control", XmlTagEnum::kCacheControl},
-            {"Metadata", XmlTagEnum::kMetadata},
-            {"Tags", XmlTagEnum::kTags},
-            {"TagSet", XmlTagEnum::kTagSet},
-            {"Tag", XmlTagEnum::kTag},
-            {"Key", XmlTagEnum::kKey},
-            {"Value", XmlTagEnum::kValue},
-            {"OrMetadata", XmlTagEnum::kOrMetadata},
-            {"ImmutabilityPolicyUntilDate", XmlTagEnum::kImmutabilityPolicyUntilDate},
-            {"ImmutabilityPolicyMode", XmlTagEnum::kImmutabilityPolicyMode},
-            {"HasVersionsOnly", XmlTagEnum::kHasVersionsOnly},
-            {"Content-Length", XmlTagEnum::kContentLength},
-            {"BlobType", XmlTagEnum::kBlobType},
-            {"DeletionId", XmlTagEnum::kDeletionId},
-        };
-        std::vector<XmlTagEnum> xmlPath;
-        Models::_detail::BlobItem vectorElement1;
-        std::string mapKey2;
-        std::string mapValue3;
-        std::string mapKey4;
-        std::string mapValue5;
-        Models::ObjectReplicationPolicy vectorElement6;
-        Models::ObjectReplicationRule vectorElement7;
-        while (true)
-        {
-          auto node = reader.Read();
-          if (node.Type == _internal::XmlNodeType::End)
-          {
-            break;
-          }
-          else if (node.Type == _internal::XmlNodeType::StartTag)
-          {
-            auto ite = XmlTagEnumMap.find(node.Name);
-            xmlPath.push_back(ite == XmlTagEnumMap.end() ? XmlTagEnum::kUnknown : ite->second);
-            if (xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kMetadata)
-            {
-              mapKey2 = node.Name;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kOrMetadata)
-            {
-              vectorElement6.PolicyId = node.Name;
-              vectorElement7.RuleId = node.Name;
-            }
-            else if (
-                ((xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                  && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                  && xmlPath[3] == XmlTagEnum::kProperties
-                  && xmlPath[4] == XmlTagEnum::kImmutabilityPolicyUntilDate)
-                 || (xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                     && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                     && xmlPath[3] == XmlTagEnum::kProperties
-                     && xmlPath[4] == XmlTagEnum::kImmutabilityPolicyMode))
-                && !vectorElement1.Details.ImmutabilityPolicy.HasValue())
-            {
-              vectorElement1.Details.ImmutabilityPolicy = Models::BlobImmutabilityPolicy();
-            }
-          }
-          else if (node.Type == _internal::XmlNodeType::Text)
-          {
-            if (xmlPath.size() == 2 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kPrefix)
-            {
-              response.Prefix = node.Value;
-            }
-            else if (
-                xmlPath.size() == 2 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kNextMarker)
-            {
-              response.ContinuationToken = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kName)
-            {
-              vectorElement1.Name.Content = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kDeleted)
-            {
-              vectorElement1.IsDeleted = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kSnapshot)
-            {
-              vectorElement1.Snapshot = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kVersionId)
-            {
-              vectorElement1.VersionId = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kIsCurrentVersion)
-            {
-              vectorElement1.IsCurrentVersion = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCreationTime)
-            {
-              vectorElement1.Details.CreatedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kLastModified)
-            {
-              vectorElement1.Details.LastModified
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kEtag)
-            {
-              vectorElement1.Details.ETag = ETag(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kXMsBlobSequenceNumber)
-            {
-              vectorElement1.Details.SequenceNumber = std::stoll(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kLeaseStatus)
-            {
-              vectorElement1.Details.LeaseStatus = Models::LeaseStatus(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kLeaseState)
-            {
-              vectorElement1.Details.LeaseState = Models::LeaseState(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kLeaseDuration)
-            {
-              vectorElement1.Details.LeaseDuration = Models::LeaseDurationType(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCopyId)
-            {
-              vectorElement1.Details.CopyId = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCopyStatus)
-            {
-              vectorElement1.Details.CopyStatus = Models::CopyStatus(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCopySource)
-            {
-              vectorElement1.Details.CopySource = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCopyProgress)
-            {
-              vectorElement1.Details.CopyProgress = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kCopyCompletionTime)
-            {
-              vectorElement1.Details.CopyCompletedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kCopyStatusDescription)
-            {
-              vectorElement1.Details.CopyStatusDescription = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kServerEncrypted)
-            {
-              vectorElement1.Details.IsServerEncrypted = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kIncrementalCopy)
-            {
-              vectorElement1.Details.IsIncrementalCopy = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kCopyDestinationSnapshot)
-            {
-              vectorElement1.Details.IncrementalCopyDestinationSnapshot = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kDeletedTime)
-            {
-              vectorElement1.Details.DeletedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kRemainingRetentionDays)
-            {
-              vectorElement1.Details.RemainingRetentionDays = std::stoi(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kAccessTier)
-            {
-              vectorElement1.Details.AccessTier = Models::AccessTier(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kAccessTierInferred)
-            {
-              vectorElement1.Details.IsAccessTierInferred = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kArchiveStatus)
-            {
-              vectorElement1.Details.ArchiveStatus = Models::ArchiveStatus(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kSmartAccessTier)
-            {
-              vectorElement1.Details.SmartAccessTier = Models::AccessTier(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kCustomerProvidedKeySha256)
-            {
-              vectorElement1.Details.EncryptionKeySha256 = Core::Convert::Base64Decode(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kEncryptionScope)
-            {
-              vectorElement1.Details.EncryptionScope = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kAccessTierChangeTime)
-            {
-              vectorElement1.Details.AccessTierChangedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kExpiryTime)
-            {
-              vectorElement1.Details.ExpiresOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kSealed)
-            {
-              vectorElement1.Details.IsSealed = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kRehydratePriority)
-            {
-              vectorElement1.Details.RehydratePriority = Models::RehydratePriority(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kLastAccessTime)
-            {
-              vectorElement1.Details.LastAccessedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kLegalHold)
-            {
-              vectorElement1.Details.HasLegalHold = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kContentType)
-            {
-              vectorElement1.Details.HttpHeaders.ContentType = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kContentEncoding)
-            {
-              vectorElement1.Details.HttpHeaders.ContentEncoding = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kContentLanguage)
-            {
-              vectorElement1.Details.HttpHeaders.ContentLanguage = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kContentMD5)
-            {
-              vectorElement1.Details.HttpHeaders.ContentHash.Value
-                  = Core::Convert::Base64Decode(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kContentDisposition)
-            {
-              vectorElement1.Details.HttpHeaders.ContentDisposition = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCacheControl)
-            {
-              vectorElement1.Details.HttpHeaders.CacheControl = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kMetadata)
-            {
-              mapValue3 = node.Value;
-            }
-            else if (
-                xmlPath.size() == 7 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kTags && xmlPath[4] == XmlTagEnum::kTagSet
-                && xmlPath[5] == XmlTagEnum::kTag && xmlPath[6] == XmlTagEnum::kKey)
-            {
-              mapKey4 = node.Value;
-            }
-            else if (
-                xmlPath.size() == 7 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kTags && xmlPath[4] == XmlTagEnum::kTagSet
-                && xmlPath[5] == XmlTagEnum::kTag && xmlPath[6] == XmlTagEnum::kValue)
-            {
-              mapValue5 = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kOrMetadata)
-            {
-              vectorElement7.ReplicationStatus = Models::ObjectReplicationStatus(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kImmutabilityPolicyUntilDate)
-            {
-              vectorElement1.Details.ImmutabilityPolicy.Value().ExpiresOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kImmutabilityPolicyMode)
-            {
-              vectorElement1.Details.ImmutabilityPolicy.Value().PolicyMode
-                  = Models::BlobImmutabilityPolicyMode(node.Value);
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kHasVersionsOnly)
-            {
-              vectorElement1.HasVersionsOnly = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kContentLength)
-            {
-              vectorElement1.BlobSize = std::stoll(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kBlobType)
-            {
-              vectorElement1.BlobType = Models::BlobType(node.Value);
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kDeletionId)
-            {
-              vectorElement1.DeletionId = node.Value;
-            }
-          }
-          else if (node.Type == _internal::XmlNodeType::Attribute)
-          {
-            if (xmlPath.size() == 1 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && node.Name == "ServiceEndpoint")
-            {
-              response.ServiceEndpoint = node.Value;
-            }
-            else if (
-                xmlPath.size() == 1 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && node.Name == "ContainerName")
-            {
-              response.BlobContainerName = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kName && node.Name == "Encoded")
-            {
-              vectorElement1.Name.Encoded = node.Value == std::string("true");
-            }
-          }
-          else if (node.Type == _internal::XmlNodeType::EndTag)
-          {
-            if (xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kMetadata)
-            {
-              vectorElement1.Details.Metadata[std::move(mapKey2)] = std::move(mapValue3);
-            }
-            else if (
-                xmlPath.size() == 7 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kTags && xmlPath[4] == XmlTagEnum::kTagSet
-                && xmlPath[5] == XmlTagEnum::kTag && xmlPath[6] == XmlTagEnum::kValue)
-            {
-              vectorElement1.Details.Tags[std::move(mapKey4)] = std::move(mapValue5);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kOrMetadata)
-            {
-              vectorElement6.Rules.push_back(std::move(vectorElement7));
-              vectorElement7 = Models::ObjectReplicationRule();
-              vectorElement1.Details.ObjectReplicationSourceProperties.push_back(
-                  std::move(vectorElement6));
-              vectorElement6 = Models::ObjectReplicationPolicy();
-            }
-            else if (
-                xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob)
-            {
-              response.Items.push_back(std::move(vectorElement1));
-              vectorElement1 = Models::_detail::BlobItem();
-            }
-            xmlPath.pop_back();
-          }
-        }
-      }
+      response.BodyStream = pRawResponse->ExtractBodyStream();
+      response.ContentType = pRawResponse->GetHeaders().at("Content-Type");
       return Response<Models::_detail::ListBlobsResult>(
           std::move(response), std::move(pRawResponse));
     }
-    Response<Models::_detail::ListBlobsByHierarchyResult> BlobContainerClient::ListBlobsByHierarchy(
+    Response<Models::_detail::ListBlobsResult> BlobContainerClient::ListBlobsByHierarchy(
         Core::Http::_internal::HttpPipeline& pipeline,
         const Core::Url& url,
         const ListBlobContainerBlobsByHierarchyOptions& options,
         const Core::Context& context)
     {
-      auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
+      auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url, false);
       request.GetUrl().AppendQueryParameter("restype", "container");
       request.GetUrl().AppendQueryParameter("comp", "list");
       if (options.Prefix.HasValue() && !options.Prefix.Value().empty())
@@ -2955,7 +2333,16 @@ namespace Azure { namespace Storage { namespace Blobs {
         request.GetUrl().AppendQueryParameter(
             "startFrom", _internal::UrlEncodeQueryParameter(options.StartFrom.Value()));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
+      if (options.Accept.HasValue() && !options.Accept.Value().empty())
+      {
+        request.SetHeader("Accept", options.Accept.Value());
+      }
+      if (options.EndBefore.HasValue() && !options.EndBefore.Value().empty())
+      {
+        request.GetUrl().AppendQueryParameter(
+            "endBefore", _internal::UrlEncodeQueryParameter(options.EndBefore.Value()));
+      }
       if (options.ShowOnly.HasValue() && !options.ShowOnly.Value().empty())
       {
         request.GetUrl().AppendQueryParameter(
@@ -2967,682 +2354,10 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         throw StorageException::CreateFromResponse(std::move(pRawResponse));
       }
-      Models::_detail::ListBlobsByHierarchyResult response;
-      {
-        const auto& responseBody = pRawResponse->GetBody();
-        _internal::XmlReader reader(
-            reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
-        enum class XmlTagEnum
-        {
-          kUnknown,
-          kEnumerationResults,
-          kPrefix,
-          kDelimiter,
-          kNextMarker,
-          kBlobs,
-          kBlob,
-          kName,
-          kDeleted,
-          kSnapshot,
-          kVersionId,
-          kIsCurrentVersion,
-          kProperties,
-          kCreationTime,
-          kLastModified,
-          kEtag,
-          kXMsBlobSequenceNumber,
-          kLeaseStatus,
-          kLeaseState,
-          kLeaseDuration,
-          kCopyId,
-          kCopyStatus,
-          kCopySource,
-          kCopyProgress,
-          kCopyCompletionTime,
-          kCopyStatusDescription,
-          kServerEncrypted,
-          kIncrementalCopy,
-          kCopyDestinationSnapshot,
-          kDeletedTime,
-          kRemainingRetentionDays,
-          kAccessTier,
-          kAccessTierInferred,
-          kArchiveStatus,
-          kSmartAccessTier,
-          kCustomerProvidedKeySha256,
-          kEncryptionScope,
-          kAccessTierChangeTime,
-          kExpiryTime,
-          kSealed,
-          kRehydratePriority,
-          kLastAccessTime,
-          kLegalHold,
-          kContentType,
-          kContentEncoding,
-          kContentLanguage,
-          kContentMD5,
-          kContentDisposition,
-          kCacheControl,
-          kMetadata,
-          kTags,
-          kTagSet,
-          kTag,
-          kKey,
-          kValue,
-          kOrMetadata,
-          kImmutabilityPolicyUntilDate,
-          kImmutabilityPolicyMode,
-          kHasVersionsOnly,
-          kContentLength,
-          kBlobType,
-          kDeletionId,
-          kBlobPrefix,
-        };
-        const std::unordered_map<std::string, XmlTagEnum> XmlTagEnumMap{
-            {"EnumerationResults", XmlTagEnum::kEnumerationResults},
-            {"Prefix", XmlTagEnum::kPrefix},
-            {"Delimiter", XmlTagEnum::kDelimiter},
-            {"NextMarker", XmlTagEnum::kNextMarker},
-            {"Blobs", XmlTagEnum::kBlobs},
-            {"Blob", XmlTagEnum::kBlob},
-            {"Name", XmlTagEnum::kName},
-            {"Deleted", XmlTagEnum::kDeleted},
-            {"Snapshot", XmlTagEnum::kSnapshot},
-            {"VersionId", XmlTagEnum::kVersionId},
-            {"IsCurrentVersion", XmlTagEnum::kIsCurrentVersion},
-            {"Properties", XmlTagEnum::kProperties},
-            {"Creation-Time", XmlTagEnum::kCreationTime},
-            {"Last-Modified", XmlTagEnum::kLastModified},
-            {"Etag", XmlTagEnum::kEtag},
-            {"x-ms-blob-sequence-number", XmlTagEnum::kXMsBlobSequenceNumber},
-            {"LeaseStatus", XmlTagEnum::kLeaseStatus},
-            {"LeaseState", XmlTagEnum::kLeaseState},
-            {"LeaseDuration", XmlTagEnum::kLeaseDuration},
-            {"CopyId", XmlTagEnum::kCopyId},
-            {"CopyStatus", XmlTagEnum::kCopyStatus},
-            {"CopySource", XmlTagEnum::kCopySource},
-            {"CopyProgress", XmlTagEnum::kCopyProgress},
-            {"CopyCompletionTime", XmlTagEnum::kCopyCompletionTime},
-            {"CopyStatusDescription", XmlTagEnum::kCopyStatusDescription},
-            {"ServerEncrypted", XmlTagEnum::kServerEncrypted},
-            {"IncrementalCopy", XmlTagEnum::kIncrementalCopy},
-            {"CopyDestinationSnapshot", XmlTagEnum::kCopyDestinationSnapshot},
-            {"DeletedTime", XmlTagEnum::kDeletedTime},
-            {"RemainingRetentionDays", XmlTagEnum::kRemainingRetentionDays},
-            {"AccessTier", XmlTagEnum::kAccessTier},
-            {"AccessTierInferred", XmlTagEnum::kAccessTierInferred},
-            {"ArchiveStatus", XmlTagEnum::kArchiveStatus},
-            {"SmartAccessTier", XmlTagEnum::kSmartAccessTier},
-            {"CustomerProvidedKeySha256", XmlTagEnum::kCustomerProvidedKeySha256},
-            {"EncryptionScope", XmlTagEnum::kEncryptionScope},
-            {"AccessTierChangeTime", XmlTagEnum::kAccessTierChangeTime},
-            {"Expiry-Time", XmlTagEnum::kExpiryTime},
-            {"Sealed", XmlTagEnum::kSealed},
-            {"RehydratePriority", XmlTagEnum::kRehydratePriority},
-            {"LastAccessTime", XmlTagEnum::kLastAccessTime},
-            {"LegalHold", XmlTagEnum::kLegalHold},
-            {"Content-Type", XmlTagEnum::kContentType},
-            {"Content-Encoding", XmlTagEnum::kContentEncoding},
-            {"Content-Language", XmlTagEnum::kContentLanguage},
-            {"Content-MD5", XmlTagEnum::kContentMD5},
-            {"Content-Disposition", XmlTagEnum::kContentDisposition},
-            {"Cache-Control", XmlTagEnum::kCacheControl},
-            {"Metadata", XmlTagEnum::kMetadata},
-            {"Tags", XmlTagEnum::kTags},
-            {"TagSet", XmlTagEnum::kTagSet},
-            {"Tag", XmlTagEnum::kTag},
-            {"Key", XmlTagEnum::kKey},
-            {"Value", XmlTagEnum::kValue},
-            {"OrMetadata", XmlTagEnum::kOrMetadata},
-            {"ImmutabilityPolicyUntilDate", XmlTagEnum::kImmutabilityPolicyUntilDate},
-            {"ImmutabilityPolicyMode", XmlTagEnum::kImmutabilityPolicyMode},
-            {"HasVersionsOnly", XmlTagEnum::kHasVersionsOnly},
-            {"Content-Length", XmlTagEnum::kContentLength},
-            {"BlobType", XmlTagEnum::kBlobType},
-            {"DeletionId", XmlTagEnum::kDeletionId},
-            {"BlobPrefix", XmlTagEnum::kBlobPrefix},
-        };
-        std::vector<XmlTagEnum> xmlPath;
-        Models::_detail::BlobItem vectorElement1;
-        std::string mapKey2;
-        std::string mapValue3;
-        std::string mapKey4;
-        std::string mapValue5;
-        Models::ObjectReplicationPolicy vectorElement6;
-        Models::ObjectReplicationRule vectorElement7;
-        Models::_detail::BlobName vectorElement8;
-        while (true)
-        {
-          auto node = reader.Read();
-          if (node.Type == _internal::XmlNodeType::End)
-          {
-            break;
-          }
-          else if (node.Type == _internal::XmlNodeType::StartTag)
-          {
-            auto ite = XmlTagEnumMap.find(node.Name);
-            xmlPath.push_back(ite == XmlTagEnumMap.end() ? XmlTagEnum::kUnknown : ite->second);
-            if (xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kMetadata)
-            {
-              mapKey2 = node.Name;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kOrMetadata)
-            {
-              vectorElement6.PolicyId = node.Name;
-              vectorElement7.RuleId = node.Name;
-            }
-            else if (
-                ((xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                  && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                  && xmlPath[3] == XmlTagEnum::kProperties
-                  && xmlPath[4] == XmlTagEnum::kImmutabilityPolicyUntilDate)
-                 || (xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                     && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                     && xmlPath[3] == XmlTagEnum::kProperties
-                     && xmlPath[4] == XmlTagEnum::kImmutabilityPolicyMode))
-                && !vectorElement1.Details.ImmutabilityPolicy.HasValue())
-            {
-              vectorElement1.Details.ImmutabilityPolicy = Models::BlobImmutabilityPolicy();
-            }
-          }
-          else if (node.Type == _internal::XmlNodeType::Text)
-          {
-            if (xmlPath.size() == 2 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kPrefix)
-            {
-              response.Prefix = node.Value;
-            }
-            else if (
-                xmlPath.size() == 2 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kDelimiter)
-            {
-              response.Delimiter = node.Value;
-            }
-            else if (
-                xmlPath.size() == 2 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kNextMarker)
-            {
-              response.ContinuationToken = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kName)
-            {
-              vectorElement1.Name.Content = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kDeleted)
-            {
-              vectorElement1.IsDeleted = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kSnapshot)
-            {
-              vectorElement1.Snapshot = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kVersionId)
-            {
-              vectorElement1.VersionId = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kIsCurrentVersion)
-            {
-              vectorElement1.IsCurrentVersion = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCreationTime)
-            {
-              vectorElement1.Details.CreatedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kLastModified)
-            {
-              vectorElement1.Details.LastModified
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kEtag)
-            {
-              vectorElement1.Details.ETag = ETag(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kXMsBlobSequenceNumber)
-            {
-              vectorElement1.Details.SequenceNumber = std::stoll(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kLeaseStatus)
-            {
-              vectorElement1.Details.LeaseStatus = Models::LeaseStatus(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kLeaseState)
-            {
-              vectorElement1.Details.LeaseState = Models::LeaseState(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kLeaseDuration)
-            {
-              vectorElement1.Details.LeaseDuration = Models::LeaseDurationType(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCopyId)
-            {
-              vectorElement1.Details.CopyId = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCopyStatus)
-            {
-              vectorElement1.Details.CopyStatus = Models::CopyStatus(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCopySource)
-            {
-              vectorElement1.Details.CopySource = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCopyProgress)
-            {
-              vectorElement1.Details.CopyProgress = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kCopyCompletionTime)
-            {
-              vectorElement1.Details.CopyCompletedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kCopyStatusDescription)
-            {
-              vectorElement1.Details.CopyStatusDescription = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kServerEncrypted)
-            {
-              vectorElement1.Details.IsServerEncrypted = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kIncrementalCopy)
-            {
-              vectorElement1.Details.IsIncrementalCopy = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kCopyDestinationSnapshot)
-            {
-              vectorElement1.Details.IncrementalCopyDestinationSnapshot = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kDeletedTime)
-            {
-              vectorElement1.Details.DeletedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kRemainingRetentionDays)
-            {
-              vectorElement1.Details.RemainingRetentionDays = std::stoi(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kAccessTier)
-            {
-              vectorElement1.Details.AccessTier = Models::AccessTier(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kAccessTierInferred)
-            {
-              vectorElement1.Details.IsAccessTierInferred = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kArchiveStatus)
-            {
-              vectorElement1.Details.ArchiveStatus = Models::ArchiveStatus(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kSmartAccessTier)
-            {
-              vectorElement1.Details.SmartAccessTier = Models::AccessTier(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kCustomerProvidedKeySha256)
-            {
-              vectorElement1.Details.EncryptionKeySha256 = Core::Convert::Base64Decode(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kEncryptionScope)
-            {
-              vectorElement1.Details.EncryptionScope = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kAccessTierChangeTime)
-            {
-              vectorElement1.Details.AccessTierChangedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kExpiryTime)
-            {
-              vectorElement1.Details.ExpiresOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kSealed)
-            {
-              vectorElement1.Details.IsSealed = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kRehydratePriority)
-            {
-              vectorElement1.Details.RehydratePriority = Models::RehydratePriority(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kLastAccessTime)
-            {
-              vectorElement1.Details.LastAccessedOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kLegalHold)
-            {
-              vectorElement1.Details.HasLegalHold = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kContentType)
-            {
-              vectorElement1.Details.HttpHeaders.ContentType = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kContentEncoding)
-            {
-              vectorElement1.Details.HttpHeaders.ContentEncoding = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kContentLanguage)
-            {
-              vectorElement1.Details.HttpHeaders.ContentLanguage = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kContentMD5)
-            {
-              vectorElement1.Details.HttpHeaders.ContentHash.Value
-                  = Core::Convert::Base64Decode(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kContentDisposition)
-            {
-              vectorElement1.Details.HttpHeaders.ContentDisposition = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kCacheControl)
-            {
-              vectorElement1.Details.HttpHeaders.CacheControl = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kMetadata)
-            {
-              mapValue3 = node.Value;
-            }
-            else if (
-                xmlPath.size() == 7 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kTags && xmlPath[4] == XmlTagEnum::kTagSet
-                && xmlPath[5] == XmlTagEnum::kTag && xmlPath[6] == XmlTagEnum::kKey)
-            {
-              mapKey4 = node.Value;
-            }
-            else if (
-                xmlPath.size() == 7 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kTags && xmlPath[4] == XmlTagEnum::kTagSet
-                && xmlPath[5] == XmlTagEnum::kTag && xmlPath[6] == XmlTagEnum::kValue)
-            {
-              mapValue5 = node.Value;
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kOrMetadata)
-            {
-              vectorElement7.ReplicationStatus = Models::ObjectReplicationStatus(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kImmutabilityPolicyUntilDate)
-            {
-              vectorElement1.Details.ImmutabilityPolicy.Value().ExpiresOn
-                  = DateTime::Parse(node.Value, Azure::DateTime::DateFormat::Rfc1123);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kImmutabilityPolicyMode)
-            {
-              vectorElement1.Details.ImmutabilityPolicy.Value().PolicyMode
-                  = Models::BlobImmutabilityPolicyMode(node.Value);
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kHasVersionsOnly)
-            {
-              vectorElement1.HasVersionsOnly = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties
-                && xmlPath[4] == XmlTagEnum::kContentLength)
-            {
-              vectorElement1.BlobSize = std::stoll(node.Value);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kProperties && xmlPath[4] == XmlTagEnum::kBlobType)
-            {
-              vectorElement1.BlobType = Models::BlobType(node.Value);
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kDeletionId)
-            {
-              vectorElement1.DeletionId = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlobPrefix
-                && xmlPath[3] == XmlTagEnum::kName)
-            {
-              vectorElement8.Content = node.Value;
-            }
-          }
-          else if (node.Type == _internal::XmlNodeType::Attribute)
-          {
-            if (xmlPath.size() == 1 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && node.Name == "ServiceEndpoint")
-            {
-              response.ServiceEndpoint = node.Value;
-            }
-            else if (
-                xmlPath.size() == 1 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && node.Name == "ContainerName")
-            {
-              response.BlobContainerName = node.Value;
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kName && node.Name == "Encoded")
-            {
-              vectorElement1.Name.Encoded = node.Value == std::string("true");
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlobPrefix
-                && xmlPath[3] == XmlTagEnum::kName && node.Name == "Encoded")
-            {
-              vectorElement8.Encoded = node.Value == std::string("true");
-            }
-          }
-          else if (node.Type == _internal::XmlNodeType::EndTag)
-          {
-            if (xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kMetadata)
-            {
-              vectorElement1.Details.Metadata[std::move(mapKey2)] = std::move(mapValue3);
-            }
-            else if (
-                xmlPath.size() == 7 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kTags && xmlPath[4] == XmlTagEnum::kTagSet
-                && xmlPath[5] == XmlTagEnum::kTag && xmlPath[6] == XmlTagEnum::kValue)
-            {
-              vectorElement1.Details.Tags[std::move(mapKey4)] = std::move(mapValue5);
-            }
-            else if (
-                xmlPath.size() == 5 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob
-                && xmlPath[3] == XmlTagEnum::kOrMetadata)
-            {
-              vectorElement6.Rules.push_back(std::move(vectorElement7));
-              vectorElement7 = Models::ObjectReplicationRule();
-              vectorElement1.Details.ObjectReplicationSourceProperties.push_back(
-                  std::move(vectorElement6));
-              vectorElement6 = Models::ObjectReplicationPolicy();
-            }
-            else if (
-                xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlob)
-            {
-              response.Items.push_back(std::move(vectorElement1));
-              vectorElement1 = Models::_detail::BlobItem();
-            }
-            else if (
-                xmlPath.size() == 4 && xmlPath[0] == XmlTagEnum::kEnumerationResults
-                && xmlPath[1] == XmlTagEnum::kBlobs && xmlPath[2] == XmlTagEnum::kBlobPrefix
-                && xmlPath[3] == XmlTagEnum::kName)
-            {
-              response.BlobPrefixes.push_back(std::move(vectorElement8));
-              vectorElement8 = Models::_detail::BlobName();
-            }
-            xmlPath.pop_back();
-          }
-        }
-      }
-      return Response<Models::_detail::ListBlobsByHierarchyResult>(
+      Models::_detail::ListBlobsResult response;
+      response.BodyStream = pRawResponse->ExtractBodyStream();
+      response.ContentType = pRawResponse->GetHeaders().at("Content-Type");
+      return Response<Models::_detail::ListBlobsResult>(
           std::move(response), std::move(pRawResponse));
     }
     Response<Models::AccountInfo> BlobContainerClient::GetAccountInfo(
@@ -3654,7 +2369,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
       request.GetUrl().AppendQueryParameter("restype", "account");
       request.GetUrl().AppendQueryParameter("comp", "properties");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       (void)options;
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
@@ -3749,7 +2464,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.UserPrincipalName.HasValue())
       {
         request.SetHeader("x-ms-upn", options.UserPrincipalName.Value() ? "true" : "false");
@@ -3814,7 +2529,10 @@ namespace Azure { namespace Storage { namespace Blobs {
         response.Details.SequenceNumber
             = std::stoll(pRawResponse->GetHeaders().at("x-ms-blob-sequence-number"));
       }
-      response.BlobType = Models::BlobType(pRawResponse->GetHeaders().at("x-ms-blob-type"));
+      if (pRawResponse->GetHeaders().count("x-ms-blob-type") != 0)
+      {
+        response.BlobType = Models::BlobType(pRawResponse->GetHeaders().at("x-ms-blob-type"));
+      }
       if (pRawResponse->GetHeaders().count("x-ms-copy-completion-time") != 0)
       {
         response.Details.CopyCompletedOn = DateTime::Parse(
@@ -3921,6 +2639,32 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         response.Details.HasLegalHold
             = pRawResponse->GetHeaders().at("x-ms-legal-hold") == std::string("true");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-access-tier") != 0)
+      {
+        response.Details.AccessTier
+            = Models::AccessTier(pRawResponse->GetHeaders().at("x-ms-access-tier"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-access-tier-inferred") != 0)
+      {
+        response.Details.IsAccessTierInferred
+            = pRawResponse->GetHeaders().at("x-ms-access-tier-inferred") == std::string("true");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-access-tier-change-time") != 0)
+      {
+        response.Details.AccessTierChangedOn = DateTime::Parse(
+            pRawResponse->GetHeaders().at("x-ms-access-tier-change-time"),
+            Azure::DateTime::DateFormat::Rfc1123);
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-smart-access-tier") != 0)
+      {
+        response.Details.SmartAccessTier
+            = Models::AccessTier(pRawResponse->GetHeaders().at("x-ms-smart-access-tier"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-download-hint") != 0)
+      {
+        response.Details.DownloadHint
+            = Models::DownloadHint(pRawResponse->GetHeaders().at("x-ms-download-hint"));
       }
       if (httpStatusCode == Core::Http::HttpStatusCode::Ok)
       {
@@ -4029,7 +2773,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.UserPrincipalName.HasValue())
       {
         request.SetHeader("x-ms-upn", options.UserPrincipalName.Value() ? "true" : "false");
@@ -4060,7 +2804,10 @@ namespace Azure { namespace Storage { namespace Blobs {
         response.ObjectReplicationDestinationPolicyId
             = pRawResponse->GetHeaders().at("x-ms-or-policy-id");
       }
-      response.BlobType = Models::BlobType(pRawResponse->GetHeaders().at("x-ms-blob-type"));
+      if (pRawResponse->GetHeaders().count("x-ms-blob-type") != 0)
+      {
+        response.BlobType = Models::BlobType(pRawResponse->GetHeaders().at("x-ms-blob-type"));
+      }
       if (pRawResponse->GetHeaders().count("x-ms-copy-completion-time") != 0)
       {
         response.CopyCompletedOn = DateTime::Parse(
@@ -4300,7 +3047,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.AccessTierIfModifiedSince.HasValue())
       {
         request.SetHeader(
@@ -4324,6 +3071,443 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::DeleteBlobResult response;
       return Response<Models::DeleteBlobResult>(std::move(response), std::move(pRawResponse));
     }
+    Response<Models::_detail::BlobLayout> BlobClient::GetLayout(
+        Core::Http::_internal::HttpPipeline& pipeline,
+        const Core::Url& url,
+        const GetBlobLayoutOptions& options,
+        const Core::Context& context)
+    {
+      auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
+      request.GetUrl().AppendQueryParameter("comp", "layout");
+      if (options.Snapshot.HasValue() && !options.Snapshot.Value().empty())
+      {
+        request.GetUrl().AppendQueryParameter(
+            "snapshot", _internal::UrlEncodeQueryParameter(options.Snapshot.Value()));
+      }
+      if (options.VersionId.HasValue() && !options.VersionId.Value().empty())
+      {
+        request.GetUrl().AppendQueryParameter(
+            "versionid", _internal::UrlEncodeQueryParameter(options.VersionId.Value()));
+      }
+      if (options.Marker.HasValue() && !options.Marker.Value().empty())
+      {
+        request.GetUrl().AppendQueryParameter(
+            "marker", _internal::UrlEncodeQueryParameter(options.Marker.Value()));
+      }
+      if (options.MaxResults.HasValue())
+      {
+        request.GetUrl().AppendQueryParameter(
+            "maxresults", std::to_string(options.MaxResults.Value()));
+      }
+      if (options.Range.HasValue() && !options.Range.Value().empty())
+      {
+        request.SetHeader("x-ms-range", options.Range.Value());
+      }
+      if (options.LeaseId.HasValue() && !options.LeaseId.Value().empty())
+      {
+        request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
+      }
+      if (options.IfTags.HasValue() && !options.IfTags.Value().empty())
+      {
+        request.SetHeader("x-ms-if-tags", options.IfTags.Value());
+      }
+      if (options.IfModifiedSince.HasValue())
+      {
+        request.SetHeader(
+            "If-Modified-Since",
+            options.IfModifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
+      }
+      if (options.IfUnmodifiedSince.HasValue())
+      {
+        request.SetHeader(
+            "If-Unmodified-Since",
+            options.IfUnmodifiedSince.Value().ToString(Azure::DateTime::DateFormat::Rfc1123));
+      }
+      if (options.IfMatch.HasValue() && !options.IfMatch.ToString().empty())
+      {
+        request.SetHeader("If-Match", options.IfMatch.ToString());
+      }
+      if (options.IfNoneMatch.HasValue() && !options.IfNoneMatch.ToString().empty())
+      {
+        request.SetHeader("If-None-Match", options.IfNoneMatch.ToString());
+      }
+      if (options.EncryptionKey.HasValue() && !options.EncryptionKey.Value().empty())
+      {
+        request.SetHeader("x-ms-encryption-key", options.EncryptionKey.Value());
+      }
+      if (options.EncryptionKeySha256.HasValue()
+          && !Core::Convert::Base64Encode(options.EncryptionKeySha256.Value()).empty())
+      {
+        request.SetHeader(
+            "x-ms-encryption-key-sha256",
+            Core::Convert::Base64Encode(options.EncryptionKeySha256.Value()));
+      }
+      if (options.EncryptionAlgorithm.HasValue() && !options.EncryptionAlgorithm.Value().empty())
+      {
+        request.SetHeader("x-ms-encryption-algorithm", options.EncryptionAlgorithm.Value());
+      }
+      request.SetHeader("x-ms-version", "2026-10-06");
+      auto pRawResponse = pipeline.Send(request, context);
+      auto httpStatusCode = pRawResponse->GetStatusCode();
+      if (!(httpStatusCode == Core::Http::HttpStatusCode::Ok
+            || httpStatusCode == Core::Http::HttpStatusCode::NoContent))
+      {
+        throw StorageException::CreateFromResponse(std::move(pRawResponse));
+      }
+      Models::_detail::BlobLayout response;
+      {
+        const auto& responseBody = pRawResponse->GetBody();
+        if (!responseBody.empty())
+        {
+          _internal::XmlReader reader(
+              reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
+          enum class XmlTagEnum
+          {
+            kUnknown,
+            kBlobLayout,
+            kRanges,
+            kRange,
+            kEndpoints,
+            kEndpoint,
+            kMarker,
+            kNextMarker,
+            kMaxResults,
+          };
+          const std::unordered_map<std::string, XmlTagEnum> XmlTagEnumMap{
+              {"BlobLayout", XmlTagEnum::kBlobLayout},
+              {"Ranges", XmlTagEnum::kRanges},
+              {"Range", XmlTagEnum::kRange},
+              {"Endpoints", XmlTagEnum::kEndpoints},
+              {"Endpoint", XmlTagEnum::kEndpoint},
+              {"Marker", XmlTagEnum::kMarker},
+              {"NextMarker", XmlTagEnum::kNextMarker},
+              {"MaxResults", XmlTagEnum::kMaxResults},
+          };
+          std::vector<XmlTagEnum> xmlPath;
+          Models::_detail::BlobLayoutRangesItem vectorElement1;
+          Models::_detail::BlobLayoutEndpointsItem vectorElement2;
+          while (true)
+          {
+            auto node = reader.Read();
+            if (node.Type == _internal::XmlNodeType::End)
+            {
+              break;
+            }
+            else if (node.Type == _internal::XmlNodeType::StartTag)
+            {
+              auto ite = XmlTagEnumMap.find(node.Name);
+              xmlPath.push_back(ite == XmlTagEnumMap.end() ? XmlTagEnum::kUnknown : ite->second);
+            }
+            else if (node.Type == _internal::XmlNodeType::Text)
+            {
+              if (xmlPath.size() == 2 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kMarker)
+              {
+                response.Marker = node.Value;
+              }
+              else if (
+                  xmlPath.size() == 2 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kNextMarker)
+              {
+                response.NextMarker = node.Value;
+              }
+              else if (
+                  xmlPath.size() == 2 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kMaxResults)
+              {
+                response.MaxResults = std::stoi(node.Value);
+              }
+            }
+            else if (node.Type == _internal::XmlNodeType::Attribute)
+            {
+              if (xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kRanges && xmlPath[2] == XmlTagEnum::kRange
+                  && node.Name == "Start")
+              {
+                vectorElement1.Start = std::stoll(node.Value);
+              }
+              else if (
+                  xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kRanges && xmlPath[2] == XmlTagEnum::kRange
+                  && node.Name == "End")
+              {
+                vectorElement1.End = std::stoll(node.Value);
+              }
+              else if (
+                  xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kRanges && xmlPath[2] == XmlTagEnum::kRange
+                  && node.Name == "EndpointIndex")
+              {
+                vectorElement1.EndpointIndex = std::stoi(node.Value);
+              }
+              else if (
+                  xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kEndpoints && xmlPath[2] == XmlTagEnum::kEndpoint
+                  && node.Name == "Index")
+              {
+                vectorElement2.Index = std::stoi(node.Value);
+              }
+              else if (
+                  xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kEndpoints && xmlPath[2] == XmlTagEnum::kEndpoint
+                  && node.Name == "Value")
+              {
+                vectorElement2.Value = node.Value;
+              }
+            }
+            else if (node.Type == _internal::XmlNodeType::EndTag)
+            {
+              if (xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kRanges && xmlPath[2] == XmlTagEnum::kRange)
+              {
+                response.Ranges.push_back(std::move(vectorElement1));
+                vectorElement1 = Models::_detail::BlobLayoutRangesItem();
+              }
+              else if (
+                  xmlPath.size() == 3 && xmlPath[0] == XmlTagEnum::kBlobLayout
+                  && xmlPath[1] == XmlTagEnum::kEndpoints && xmlPath[2] == XmlTagEnum::kEndpoint)
+              {
+                response.Endpoints.push_back(std::move(vectorElement2));
+                vectorElement2 = Models::_detail::BlobLayoutEndpointsItem();
+              }
+              xmlPath.pop_back();
+            }
+          }
+        }
+      }
+      if (pRawResponse->GetHeaders().count("Last-Modified") != 0)
+      {
+        response.Properties.LastModified = DateTime::Parse(
+            pRawResponse->GetHeaders().at("Last-Modified"), Azure::DateTime::DateFormat::Rfc1123);
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-blob-content-length") != 0)
+      {
+        response.Properties.BlobSize
+            = std::stoll(pRawResponse->GetHeaders().at("x-ms-blob-content-length"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-blob-content-type") != 0)
+      {
+        response.Properties.HttpHeaders.ContentType
+            = pRawResponse->GetHeaders().at("x-ms-blob-content-type");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-blob-content-encoding") != 0)
+      {
+        response.Properties.HttpHeaders.ContentEncoding
+            = pRawResponse->GetHeaders().at("x-ms-blob-content-encoding");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-blob-content-md5") != 0)
+      {
+        response.Properties.HttpHeaders.ContentHash.Value
+            = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-blob-content-md5"));
+        response.Properties.HttpHeaders.ContentHash.Algorithm = HashAlgorithm::Md5;
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-creation-time") != 0)
+      {
+        response.Properties.CreatedOn = DateTime::Parse(
+            pRawResponse->GetHeaders().at("x-ms-creation-time"),
+            Azure::DateTime::DateFormat::Rfc1123);
+      }
+      for (auto i = pRawResponse->GetHeaders().lower_bound("x-ms-meta-");
+           i != pRawResponse->GetHeaders().end() && i->first.substr(0, 10) == "x-ms-meta-";
+           ++i)
+      {
+        response.Properties.Metadata.emplace(i->first.substr(10), i->second);
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-or-policy-id") != 0)
+      {
+        response.Properties.ObjectReplicationDestinationPolicyId
+            = pRawResponse->GetHeaders().at("x-ms-or-policy-id");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-blob-type") != 0)
+      {
+        response.Properties.BlobType
+            = Models::BlobType(pRawResponse->GetHeaders().at("x-ms-blob-type"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-copy-completion-time") != 0)
+      {
+        response.Properties.CopyCompletedOn = DateTime::Parse(
+            pRawResponse->GetHeaders().at("x-ms-copy-completion-time"),
+            Azure::DateTime::DateFormat::Rfc1123);
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-copy-status-description") != 0)
+      {
+        response.Properties.CopyStatusDescription
+            = pRawResponse->GetHeaders().at("x-ms-copy-status-description");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-copy-id") != 0)
+      {
+        response.Properties.CopyId = pRawResponse->GetHeaders().at("x-ms-copy-id");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-copy-progress") != 0)
+      {
+        response.Properties.CopyProgress = pRawResponse->GetHeaders().at("x-ms-copy-progress");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-copy-source") != 0)
+      {
+        response.Properties.CopySource = pRawResponse->GetHeaders().at("x-ms-copy-source");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-copy-status") != 0)
+      {
+        response.Properties.CopyStatus
+            = Models::CopyStatus(pRawResponse->GetHeaders().at("x-ms-copy-status"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-incremental-copy") != 0)
+      {
+        response.Properties.IsIncrementalCopy
+            = pRawResponse->GetHeaders().at("x-ms-incremental-copy") == std::string("true");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-copy-destination-snapshot") != 0)
+      {
+        response.Properties.IncrementalCopyDestinationSnapshot
+            = pRawResponse->GetHeaders().at("x-ms-copy-destination-snapshot");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-lease-duration") != 0)
+      {
+        response.Properties.LeaseDuration
+            = Models::LeaseDurationType(pRawResponse->GetHeaders().at("x-ms-lease-duration"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-lease-state") != 0)
+      {
+        response.Properties.LeaseState
+            = Models::LeaseState(pRawResponse->GetHeaders().at("x-ms-lease-state"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-lease-status") != 0)
+      {
+        response.Properties.LeaseStatus
+            = Models::LeaseStatus(pRawResponse->GetHeaders().at("x-ms-lease-status"));
+      }
+      if (pRawResponse->GetHeaders().count("ETag") != 0)
+      {
+        response.Properties.ETag = ETag(pRawResponse->GetHeaders().at("ETag"));
+      }
+      if (pRawResponse->GetHeaders().count("Content-Disposition") != 0)
+      {
+        response.Properties.HttpHeaders.ContentDisposition
+            = pRawResponse->GetHeaders().at("Content-Disposition");
+      }
+      if (pRawResponse->GetHeaders().count("Content-Language") != 0)
+      {
+        response.Properties.HttpHeaders.ContentLanguage
+            = pRawResponse->GetHeaders().at("Content-Language");
+      }
+      if (pRawResponse->GetHeaders().count("Cache-Control") != 0)
+      {
+        response.Properties.HttpHeaders.CacheControl
+            = pRawResponse->GetHeaders().at("Cache-Control");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-blob-sequence-number") != 0)
+      {
+        response.Properties.SequenceNumber
+            = std::stoll(pRawResponse->GetHeaders().at("x-ms-blob-sequence-number"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-blob-committed-block-count") != 0)
+      {
+        response.Properties.CommittedBlockCount
+            = std::stoi(pRawResponse->GetHeaders().at("x-ms-blob-committed-block-count"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-server-encrypted") != 0)
+      {
+        response.Properties.IsServerEncrypted
+            = pRawResponse->GetHeaders().at("x-ms-server-encrypted") == std::string("true");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-encryption-key-sha256") != 0)
+      {
+        response.Properties.EncryptionKeySha256 = Core::Convert::Base64Decode(
+            pRawResponse->GetHeaders().at("x-ms-encryption-key-sha256"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-encryption-scope") != 0)
+      {
+        response.Properties.EncryptionScope
+            = pRawResponse->GetHeaders().at("x-ms-encryption-scope");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-access-tier") != 0)
+      {
+        response.Properties.AccessTier
+            = Models::AccessTier(pRawResponse->GetHeaders().at("x-ms-access-tier"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-access-tier-inferred") != 0)
+      {
+        response.Properties.IsAccessTierInferred
+            = pRawResponse->GetHeaders().at("x-ms-access-tier-inferred") == std::string("true");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-smart-access-tier") != 0)
+      {
+        response.Properties.SmartAccessTier
+            = Models::AccessTier(pRawResponse->GetHeaders().at("x-ms-smart-access-tier"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-archive-status") != 0)
+      {
+        response.Properties.ArchiveStatus
+            = Models::ArchiveStatus(pRawResponse->GetHeaders().at("x-ms-archive-status"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-access-tier-change-time") != 0)
+      {
+        response.Properties.AccessTierChangedOn = DateTime::Parse(
+            pRawResponse->GetHeaders().at("x-ms-access-tier-change-time"),
+            Azure::DateTime::DateFormat::Rfc1123);
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-version-id") != 0)
+      {
+        response.Properties.VersionId = pRawResponse->GetHeaders().at("x-ms-version-id");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-is-current-version") != 0)
+      {
+        response.Properties.IsCurrentVersion
+            = pRawResponse->GetHeaders().at("x-ms-is-current-version") == std::string("true");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-tag-count") != 0)
+      {
+        response.Properties.TagCount = std::stoi(pRawResponse->GetHeaders().at("x-ms-tag-count"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-expiry-time") != 0)
+      {
+        response.Properties.ExpiresOn = DateTime::Parse(
+            pRawResponse->GetHeaders().at("x-ms-expiry-time"),
+            Azure::DateTime::DateFormat::Rfc1123);
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-blob-sealed") != 0)
+      {
+        response.Properties.IsSealed
+            = pRawResponse->GetHeaders().at("x-ms-blob-sealed") == std::string("true");
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-rehydrate-priority") != 0)
+      {
+        response.Properties.RehydratePriority
+            = Models::RehydratePriority(pRawResponse->GetHeaders().at("x-ms-rehydrate-priority"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-last-access-time") != 0)
+      {
+        response.Properties.LastAccessedOn = DateTime::Parse(
+            pRawResponse->GetHeaders().at("x-ms-last-access-time"),
+            Azure::DateTime::DateFormat::Rfc1123);
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-immutability-policy-until-date") != 0)
+      {
+        if (!response.Properties.ImmutabilityPolicy.HasValue())
+        {
+          response.Properties.ImmutabilityPolicy = Models::BlobImmutabilityPolicy();
+        }
+        response.Properties.ImmutabilityPolicy.Value().ExpiresOn = DateTime::Parse(
+            pRawResponse->GetHeaders().at("x-ms-immutability-policy-until-date"),
+            Azure::DateTime::DateFormat::Rfc1123);
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-immutability-policy-mode") != 0)
+      {
+        if (!response.Properties.ImmutabilityPolicy.HasValue())
+        {
+          response.Properties.ImmutabilityPolicy = Models::BlobImmutabilityPolicy();
+        }
+        response.Properties.ImmutabilityPolicy.Value().PolicyMode
+            = Models::BlobImmutabilityPolicyMode(
+                pRawResponse->GetHeaders().at("x-ms-immutability-policy-mode"));
+      }
+      if (pRawResponse->GetHeaders().count("x-ms-legal-hold") != 0)
+      {
+        response.Properties.HasLegalHold
+            = pRawResponse->GetHeaders().at("x-ms-legal-hold") == std::string("true");
+      }
+      return Response<Models::_detail::BlobLayout>(std::move(response), std::move(pRawResponse));
+    }
     Response<Models::UndeleteBlobResult> BlobClient::Undelete(
         Core::Http::_internal::HttpPipeline& pipeline,
         const Core::Url& url,
@@ -4332,7 +3516,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Put, url);
       request.GetUrl().AppendQueryParameter("comp", "undelete");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       (void)options;
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
@@ -4351,7 +3535,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Put, url);
       request.GetUrl().AppendQueryParameter("comp", "expiry");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (!options.ExpiryOptions.ToString().empty())
       {
         request.SetHeader("x-ms-expiry-option", options.ExpiryOptions.ToString());
@@ -4439,7 +3623,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-blob-content-disposition", options.BlobContentDisposition);
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -4472,7 +3656,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Put, url);
       request.GetUrl().AppendQueryParameter("comp", "immutabilityPolicies");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.IfUnmodifiedSince.HasValue())
       {
         request.SetHeader(
@@ -4515,7 +3699,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Delete, url);
       request.GetUrl().AppendQueryParameter("comp", "immutabilityPolicies");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       (void)options;
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
@@ -4535,7 +3719,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Put, url);
       request.GetUrl().AppendQueryParameter("comp", "legalhold");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       request.SetHeader("x-ms-legal-hold", options.LegalHold ? "true" : "false");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
@@ -4607,7 +3791,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -4682,7 +3866,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Created)
@@ -4740,7 +3924,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -4797,7 +3981,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -4859,7 +4043,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -4917,7 +4101,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Accepted)
@@ -4997,7 +4181,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Created)
@@ -5104,7 +4288,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.BlobTagsString.HasValue() && !options.BlobTagsString.Value().empty())
       {
         request.SetHeader("x-ms-tags", options.BlobTagsString.Value());
@@ -5223,7 +4407,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.SourceContentMD5.HasValue()
           && !Core::Convert::Base64Encode(options.SourceContentMD5.Value()).empty())
       {
@@ -5338,7 +4522,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::NoContent)
@@ -5376,7 +4560,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-rehydrate-priority", options.RehydratePriority.Value().ToString());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.LeaseId.HasValue() && !options.LeaseId.Value().empty())
       {
         request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
@@ -5405,7 +4589,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
       request.GetUrl().AppendQueryParameter("restype", "account");
       request.GetUrl().AppendQueryParameter("comp", "properties");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       (void)options;
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
@@ -5703,7 +4887,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.EncryptionScope.HasValue() && !options.EncryptionScope.Value().empty())
       {
         request.SetHeader("x-ms-encryption-scope", options.EncryptionScope.Value());
@@ -5752,7 +4936,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Get, url);
       request.GetUrl().AppendQueryParameter("comp", "tags");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.Snapshot.HasValue() && !options.Snapshot.Value().empty())
       {
         request.GetUrl().AppendQueryParameter(
@@ -5800,6 +4984,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       std::map<std::string, std::string> response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -5899,7 +5084,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       request.SetHeader("Content-Type", "application/xml; charset=UTF-8");
       request.SetHeader("Content-Length", std::to_string(requestBody.Length()));
       request.GetUrl().AppendQueryParameter("comp", "tags");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.VersionId.HasValue() && !options.VersionId.Value().empty())
       {
         request.GetUrl().AppendQueryParameter(
@@ -6050,7 +5235,7 @@ namespace Azure { namespace Storage { namespace Blobs {
         request.SetHeader(
             "x-ms-blob-sequence-number", std::to_string(options.BlobSequenceNumber.Value()));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.BlobTagsString.HasValue() && !options.BlobTagsString.Value().empty())
       {
         request.SetHeader("x-ms-tags", options.BlobTagsString.Value());
@@ -6196,7 +5381,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.StructuredBodyType.HasValue() && !options.StructuredBodyType.Value().empty())
       {
         request.SetHeader("x-ms-structured-body", options.StructuredBodyType.Value());
@@ -6232,10 +5417,10 @@ namespace Azure { namespace Storage { namespace Blobs {
       }
       if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
       {
-        response.TransactionalContentHash = ContentHash();
-        response.TransactionalContentHash.Value().Value
+        response.AdditionalTransactionalContentHash = ContentHash();
+        response.AdditionalTransactionalContentHash.Value().Value
             = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
-        response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
+        response.AdditionalTransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
       }
       if (pRawResponse->GetHeaders().count("x-ms-blob-sequence-number") != 0)
       {
@@ -6332,7 +5517,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Created)
@@ -6475,7 +5660,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-source-if-none-match", options.SourceIfNoneMatch.ToString());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.CopySourceAuthorization.HasValue()
           && !options.CopySourceAuthorization.Value().empty())
       {
@@ -6529,10 +5714,10 @@ namespace Azure { namespace Storage { namespace Blobs {
       }
       if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
       {
-        response.TransactionalContentHash = ContentHash();
-        response.TransactionalContentHash.Value().Value
+        response.AdditionalTransactionalContentHash = ContentHash();
+        response.AdditionalTransactionalContentHash.Value().Value
             = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
-        response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
+        response.AdditionalTransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
       }
       if (pRawResponse->GetHeaders().count("x-ms-blob-sequence-number") != 0)
       {
@@ -6598,7 +5783,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.Marker.HasValue() && !options.Marker.Value().empty())
       {
         request.GetUrl().AppendQueryParameter(
@@ -6618,6 +5803,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::_detail::GetPageRangesResult response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -6776,7 +5962,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.Marker.HasValue() && !options.Marker.Value().empty())
       {
         request.GetUrl().AppendQueryParameter(
@@ -6796,6 +5982,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::_detail::GetPageRangesDiffResult response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum
@@ -6956,7 +6143,7 @@ namespace Azure { namespace Storage { namespace Blobs {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
       request.SetHeader("x-ms-blob-content-length", std::to_string(options.BlobContentLength));
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -7022,7 +6209,7 @@ namespace Azure { namespace Storage { namespace Blobs {
         request.SetHeader(
             "x-ms-blob-sequence-number", std::to_string(options.BlobSequenceNumber.Value()));
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -7080,7 +6267,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-copy-source", options.CopySource);
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Accepted)
@@ -7191,7 +6378,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.BlobTagsString.HasValue() && !options.BlobTagsString.Value().empty())
       {
         request.SetHeader("x-ms-tags", options.BlobTagsString.Value());
@@ -7319,7 +6506,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.StructuredBodyType.HasValue() && !options.StructuredBodyType.Value().empty())
       {
         request.SetHeader("x-ms-structured-body", options.StructuredBodyType.Value());
@@ -7349,10 +6536,10 @@ namespace Azure { namespace Storage { namespace Blobs {
       }
       if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
       {
-        response.TransactionalContentHash = ContentHash();
-        response.TransactionalContentHash.Value().Value
+        response.AdditionalTransactionalContentHash = ContentHash();
+        response.AdditionalTransactionalContentHash.Value().Value
             = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
-        response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
+        response.AdditionalTransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
       }
       response.AppendOffset = std::stoll(pRawResponse->GetHeaders().at("x-ms-blob-append-offset"));
       response.CommittedBlockCount
@@ -7483,7 +6670,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-source-if-none-match", options.SourceIfNoneMatch.ToString());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.CopySourceAuthorization.HasValue()
           && !options.CopySourceAuthorization.Value().empty())
       {
@@ -7531,10 +6718,10 @@ namespace Azure { namespace Storage { namespace Blobs {
       }
       if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
       {
-        response.TransactionalContentHash = ContentHash();
-        response.TransactionalContentHash.Value().Value
+        response.AdditionalTransactionalContentHash = ContentHash();
+        response.AdditionalTransactionalContentHash.Value().Value
             = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
-        response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
+        response.AdditionalTransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
       }
       response.AppendOffset = std::stoll(pRawResponse->GetHeaders().at("x-ms-blob-append-offset"));
       response.CommittedBlockCount
@@ -7561,7 +6748,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     {
       auto request = Core::Http::Request(Core::Http::HttpMethod::Put, url);
       request.GetUrl().AppendQueryParameter("comp", "seal");
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.LeaseId.HasValue() && !options.LeaseId.Value().empty())
       {
         request.SetHeader("x-ms-lease-id", options.LeaseId.Value());
@@ -7700,7 +6887,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.BlobTagsString.HasValue() && !options.BlobTagsString.Value().empty())
       {
         request.SetHeader("x-ms-tags", options.BlobTagsString.Value());
@@ -7756,6 +6943,13 @@ namespace Azure { namespace Storage { namespace Blobs {
             = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("Content-MD5"));
         response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Md5;
       }
+      if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
+      {
+        response.AdditionalTransactionalContentHash = ContentHash();
+        response.AdditionalTransactionalContentHash.Value().Value
+            = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
+        response.AdditionalTransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
+      }
       if (pRawResponse->GetHeaders().count("x-ms-version-id") != 0)
       {
         response.VersionId = pRawResponse->GetHeaders().at("x-ms-version-id");
@@ -7770,13 +6964,6 @@ namespace Azure { namespace Storage { namespace Blobs {
       if (pRawResponse->GetHeaders().count("x-ms-encryption-scope") != 0)
       {
         response.EncryptionScope = pRawResponse->GetHeaders().at("x-ms-encryption-scope");
-      }
-      if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
-      {
-        response.TransactionalContentHash = ContentHash();
-        response.TransactionalContentHash.Value().Value
-            = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
-        response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
       }
       return Response<Models::UploadBlockBlobResult>(std::move(response), std::move(pRawResponse));
     }
@@ -7893,7 +7080,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-source-if-tags", options.SourceIfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.SourceContentMD5.HasValue()
           && !Core::Convert::Base64Encode(options.SourceContentMD5.Value()).empty())
       {
@@ -7971,6 +7158,13 @@ namespace Azure { namespace Storage { namespace Blobs {
             = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("Content-MD5"));
         response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Md5;
       }
+      if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
+      {
+        response.AdditionalTransactionalContentHash = ContentHash();
+        response.AdditionalTransactionalContentHash.Value().Value
+            = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
+        response.AdditionalTransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
+      }
       if (pRawResponse->GetHeaders().count("x-ms-version-id") != 0)
       {
         response.VersionId = pRawResponse->GetHeaders().at("x-ms-version-id");
@@ -7985,13 +7179,6 @@ namespace Azure { namespace Storage { namespace Blobs {
       if (pRawResponse->GetHeaders().count("x-ms-encryption-scope") != 0)
       {
         response.EncryptionScope = pRawResponse->GetHeaders().at("x-ms-encryption-scope");
-      }
-      if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
-      {
-        response.TransactionalContentHash = ContentHash();
-        response.TransactionalContentHash.Value().Value
-            = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
-        response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
       }
       return Response<Models::UploadBlockBlobFromUriResult>(
           std::move(response), std::move(pRawResponse));
@@ -8047,7 +7234,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-encryption-scope", options.EncryptionScope.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.StructuredBodyType.HasValue() && !options.StructuredBodyType.Value().empty())
       {
         request.SetHeader("x-ms-structured-body", options.StructuredBodyType.Value());
@@ -8074,10 +7261,10 @@ namespace Azure { namespace Storage { namespace Blobs {
       }
       if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
       {
-        response.TransactionalContentHash = ContentHash();
-        response.TransactionalContentHash.Value().Value
+        response.AdditionalTransactionalContentHash = ContentHash();
+        response.AdditionalTransactionalContentHash.Value().Value
             = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
-        response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
+        response.AdditionalTransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
       }
       response.IsServerEncrypted
           = pRawResponse->GetHeaders().at("x-ms-request-server-encrypted") == std::string("true");
@@ -8171,7 +7358,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-source-if-none-match", options.SourceIfNoneMatch.ToString());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.CopySourceAuthorization.HasValue()
           && !options.CopySourceAuthorization.Value().empty())
       {
@@ -8216,10 +7403,10 @@ namespace Azure { namespace Storage { namespace Blobs {
       }
       if (pRawResponse->GetHeaders().count("x-ms-content-crc64") != 0)
       {
-        response.TransactionalContentHash = ContentHash();
-        response.TransactionalContentHash.Value().Value
+        response.AdditionalTransactionalContentHash = ContentHash();
+        response.AdditionalTransactionalContentHash.Value().Value
             = Core::Convert::Base64Decode(pRawResponse->GetHeaders().at("x-ms-content-crc64"));
-        response.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
+        response.AdditionalTransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
       }
       response.IsServerEncrypted
           = pRawResponse->GetHeaders().at("x-ms-request-server-encrypted") == std::string("true");
@@ -8360,7 +7547,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       if (options.BlobTagsString.HasValue() && !options.BlobTagsString.Value().empty())
       {
         request.SetHeader("x-ms-tags", options.BlobTagsString.Value());
@@ -8449,7 +7636,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       {
         request.SetHeader("x-ms-if-tags", options.IfTags.Value());
       }
-      request.SetHeader("x-ms-version", "2026-06-06");
+      request.SetHeader("x-ms-version", "2026-10-06");
       auto pRawResponse = pipeline.Send(request, context);
       auto httpStatusCode = pRawResponse->GetStatusCode();
       if (httpStatusCode != Core::Http::HttpStatusCode::Ok)
@@ -8459,6 +7646,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       Models::GetBlockListResult response;
       {
         const auto& responseBody = pRawResponse->GetBody();
+
         _internal::XmlReader reader(
             reinterpret_cast<const char*>(responseBody.data()), responseBody.size());
         enum class XmlTagEnum

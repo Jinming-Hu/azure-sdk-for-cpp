@@ -90,7 +90,7 @@ steps:
         $packageInfoJson = '${{ convertToJson(parameters.PackageInfoLocations) }}'.Trim('"').Replace("\\", "/")
         # Without -NoEnumerate, a single element array[T] gets unwrapped as a single item T.
         $packageInfoLocations = ConvertFrom-Json $packageInfoJson -NoEnumerate
-        ${{ parameters.ScriptDirectory }}/Update-DocsMsMetadata.ps1 `
+        ${{ parameters.ScriptDirectory }}/docs/Update-DocsMsMetadata.ps1 `
           -PackageInfoJsonLocations $packageInfoLocations `
           -DocRepoLocation "$(DocRepoLocation)" `
           -Language '${{parameters.Language}}' `
@@ -103,6 +103,11 @@ steps:
         ${{ if ne(parameters.NpmConfigRegistry, '') }}:
           npm_config_registry: ${{ parameters.NpmConfigRegistry }}
 
+    - template: /eng/common/pipelines/templates/steps/login-to-github.yml
+      parameters:
+        TokenOwners:
+          - ${{ parameters.TargetDocRepoOwner }}
+        ScriptDirectory: ${{ parameters.ScriptDirectory }}
     - template: /eng/common/pipelines/templates/steps/git-push-changes.yml
       parameters:
         BaseRepoBranch: $(TargetBranchName)
@@ -112,3 +117,5 @@ steps:
         TargetRepoOwner: ${{ parameters.TargetDocRepoOwner }}
         WorkingDirectory: $(DocRepoLocation)
         ScriptDirectory: ${{ parameters.WorkingDirectory }}/${{ parameters.ScriptDirectory }}
+        AuthToken: $(GH_TOKEN)
+

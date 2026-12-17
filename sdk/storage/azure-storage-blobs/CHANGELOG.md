@@ -1,5 +1,76 @@
 # Release History
 
+## 12.20.0-beta.2 (Unreleased)
+
+### Features Added
+
+### Breaking Changes
+
+### Bugs Fixed
+
+- Allowed session authentication for blob downloads using structured-message format.
+
+### Other Changes
+
+## 12.20.0-beta.1 (2026-11-06)
+
+### Features Added
+
+- Added support for persisted session authentication for eligible blob download requests.
+- Added `DownloadBlobToOptions::LayoutAwareRouting` (`Auto`, `Disabled`, `Enabled`; default `Disabled`) for
+  managed downloads.
+- Added `Models::DownloadHint` and `Models::DownloadBlobDetails::DownloadHint`.
+
+### Bugs Fixed
+
+- Fixed CMake dependency resolution when FlatCC provides only a shared runtime library.
+
+### Other Changes
+
+- Changed the default response format for `ListBlobs` and `ListBlobsByHierarchy` from XML to
+  Apache Arrow. Set `ListBlobsOptions::ResponseFormat` to `StorageResponseFormat::Xml` to continue
+  requesting XML responses.
+- Changed the default initial transfer size for partitioned uploads and downloads from 256 MiB to
+  4 MiB, matching the default subsequent chunk size. Explicitly configured
+  `InitialChunkSize` and `SingleUploadThreshold` values are still respected.
+
+## 12.19.1 (2026-10-22)
+
+### Bugs Fixed
+
+- Fixed Blob Batch response parsing to reject malformed multipart responses and invalid, duplicate,
+  or incomplete response IDs.
+
+## 12.19.0 (2026-09-29)
+
+### Features Added
+
+- Features in `12.19.0-beta.1` are now generally available.
+
+### Bugs Fixed
+
+- Fixed CR/LF injection through request targets and header values in Blob Batch subrequests.
+
+### Other Changes
+
+- Added `nanoarrow` with IPC support as a dependency for Apache Arrow responses.
+
+## 12.19.0-beta.1 (2026-07-29)
+
+### Features Added
+
+- Bumped up API version to `2026-10-06`.
+- Added support for Apache Arrow response format on `ListBlobs` / `ListBlobsByHierarchy`.
+- Added `AccessTier`, `IsAccessTierInferred`, `AccessTierChangedOn`, and `SmartAccessTier` fields
+  in `DownloadBlobDetails`.
+- Added `AdditionalTransactionalContentHash` field in results of write operations
+  (`UploadBlockBlob`/`FromUri`, `StageBlock`/`FromUri`, `AppendBlock`/`FromUri`,
+  `UploadPages`/`FromUri`).
+
+### Other Changes
+
+- Updated the default concurrency for upload and download operations. It now scales with the number of hardware threads available, clamped between 8 and 96 (previously a fixed value of 5).
+
 ## 12.18.0 (2026-06-11)
 
 ### Features Added

@@ -6,57 +6,59 @@
 ###########
 
 # Catch all for non-code project files and unowned files | folders
-/**                      @rickwinter @LarryOsterman
+/**                      @rickwinter @LarryOsterman @xirzec @j7nw4r
 
 #Catch all for files at the root
-/*                       @rickwinter @LarryOsterman @antkmsft
-/sdk/                    @rickwinter @LarryOsterman
+/*                       @rickwinter @LarryOsterman @antkmsft @j7nw4r @xirzec
+/sdk/                    @rickwinter @LarryOsterman @xirzec
 
 # Git Hub integration and bot rules
-/.github/                @rickwinter @ronniegeraghty
+/.github/                @rickwinter @xirzec
 
 # Samples
-/samples/                @rickwinter @antkmsft @LarryOsterman
+/samples/                @rickwinter @antkmsft @j7nw4r @LarryOsterman @xirzec
 
-# AzureSdkOwners: @rickwinter
+# AzureSdkOwners: @rickwinter @xirzec
 # ServiceLabel: %Azure.Core
 # PRLabel: %Azure.Core
-/sdk/core/               @rickwinter @antkmsft @LarryOsterman
+/sdk/core/               @rickwinter @antkmsft @LarryOsterman @xirzec
+
+# PRLabel: %Azure.Core
+/sdk/core/azure-core-amqp/                                         @rickwinter @antkmsft @LarryOsterman @xirzec @j7nw4r @sagar0207 @SwayGom @sjkwak @hmlam
 
 # AzureSdkOwners: @antkmsft
 # ServiceLabel: %Azure.Identity
 # PRLabel: %Azure.Identity
-/sdk/identity/           @antkmsft @rickwinter @LarryOsterman @Azure/azure-sdk-write-identity
+/sdk/identity/           @antkmsft @rickwinter @LarryOsterman @Azure/azure-sdk-write-identity @xirzec
 
 ####################
 # Client Libraries
 ####################
 
 # PRLabel: %App Configuration
-/sdk/appconfiguration/                                             @antkmsft @LarryOsterman @RickWinter
+/sdk/appconfiguration/                                             @antkmsft @LarryOsterman @RickWinter @xirzec
 
-# AzureSdkOwners:                                                  @rickwinter
+# AzureSdkOwners:                                                  @rickwinter @xirzec
 # ServiceLabel: %App Configuration
-# ServiceOwners:                                                   @antkmsft @LarryOsterman @RickWinter
+# ServiceOwners:                                                   @antkmsft @LarryOsterman @RickWinter @xirzec
 
 # PRLabel: %Attestation
-/sdk/attestation/                                                  @ahmadmsft @anilba06 @gkostal @LarryOsterman @rickwinter
+/sdk/attestation/                                                  @Azure/azure-sdk-write-attestation @rickwinter @xirzec
 
 # ServiceLabel: %Attestation
-# ServiceOwners:                                                   @ahmadmsft @anilba06 @gkostal
+# ServiceOwners:                                                   @Azure/azure-sdk-write-attestation
 
 # PRLabel: %EngSys
-/sdk/template/                                                     @danieljurek @LarryOsterman @RickWinter @weshaggard
+/sdk/template/                                                     @danieljurek @LarryOsterman @RickWinter @antkmsft
 
-# AzureSdkOwners:                                                  @danieljurek
 # ServiceLabel: %EngSys
-# ServiceOwners:                                                   @danieljurek @LarryOsterman @RickWinter @weshaggard
+# ServiceOwners:                                                   @danieljurek @antkmsft @LarryOsterman @RickWinter
 
 # PRLabel: %Event Hubs
-/sdk/eventhubs/                                                    @axisc @hmlam @sjkwak @j7nw4r @SwayGom @sagar0207
+/sdk/eventhubs/                                                    @axisc @hmlam @sjkwak @j7nw4r @meetamitbhatia @SwayGom @sagar0207
 
 # ServiceLabel: %Event Hubs
-# ServiceOwners:                                                   @axisc @hmlam @sjkwak @j7nw4r @SwayGom @sagar0207
+# ServiceOwners:                                                   @axisc @hmlam @sjkwak @j7nw4r @meetamitbhatia @SwayGom @sagar0207
 
 # PRLabel: %KeyVault
 /sdk/keyvault/                                                     @Azure/azure-sdk-write-keyvault
@@ -66,15 +68,15 @@
 # ServiceOwners:                                                   @Azure/azure-sdk-write-keyvault
 
 # PRLabel: %Storage
-/sdk/storage/                                                      @antkmsft @EmmaZhu @Jinming-Hu @LarryOsterman @microzchang @vinjiang
+/sdk/storage/                                                      @antkmsft @Jinming-Hu @LarryOsterman @amnguye @gapra-msft
 
 # ServiceLabel: %Storage
-# ServiceOwners:                                                   @Jinming-Hu @microzchang @vinjiang
+# ServiceOwners:                                                   @Jinming-Hu @amnguye @gapra-msft
 
 # PRLabel: %Tables
 /sdk/tables/                                                       @antkmsft @LarryOsterman
 
-# AzureSdkOwners:                                                  @rickwinter
+# AzureSdkOwners:                                                  @rickwinter @xirzec
 # ServiceLabel: %Tables
 # ServiceOwners:                                                   @antkmsft @LarryOsterman
 
@@ -85,12 +87,13 @@
 # Eng Sys
 ###########
 
-/eng/                    @danieljurek @weshaggard @benbp
-/eng/common/             @Azure/azure-sdk-eng
+/eng/                    @danieljurek @antkmsft @j7nw4r
+/eng/common/             @Azure/azure-sdk-eng @Azure/azure-sdk-sync-approvers
+/eng/scripts/docs/       @XiaofeiCao @live1206
 /.github/workflows/      @Azure/azure-sdk-eng
-/.github/CODEOWNERS      @rickwinter @ronniegeraghty @Azure/azure-sdk-eng
+/.github/CODEOWNERS      @rickwinter @Azure/azure-sdk-eng @xirzec
 
-/.config/1espt/          @benbp @weshaggard
+/.config/1espt/          @Azure/azure-sdk-eng
 
 # Add owners for notifications for specific pipelines
-/eng/common/pipelines/codeowners-linter.yml       @rickwinter
+/eng/common/pipelines/codeowners-linter.yml       @rickwinter @xirzec

@@ -288,10 +288,10 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
         std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> pipeline,
         _detail::DatalakeClientConfiguration clientConfiguration)
         : DataLakePathClient(
-            std::move(fileUrl),
-            std::move(blobClient),
-            pipeline,
-            std::move(clientConfiguration))
+              std::move(fileUrl),
+              std::move(blobClient),
+              pipeline,
+              std::move(clientConfiguration))
     {
     }
 

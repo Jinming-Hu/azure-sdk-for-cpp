@@ -11,6 +11,7 @@
 #include <azure/core/diagnostics/logger.hpp>
 #include <azure/core/internal/diagnostics/log.hpp>
 
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -18,6 +19,27 @@
 
 using namespace Azure::Core::Diagnostics::_internal;
 using namespace Azure::Core::Diagnostics;
+
+namespace {
+// Return the text of the exception that the caller handles now. Call this only
+// from inside a catch handler. A bare throw with no exception in flight ends
+// the process.
+std::string CurrentExceptionText()
+{
+  try
+  {
+    throw;
+  }
+  catch (std::exception const& e)
+  {
+    return e.what();
+  }
+  catch (...)
+  {
+    return "unknown exception";
+  }
+}
+} // namespace
 
 namespace Azure { namespace Core { namespace Amqp { namespace _detail {
   ManagementClientImpl::ManagementClientImpl(
@@ -39,6 +61,41 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     }
   }
 
+  // Close whatever the failed open left open. A close that throws here must not
+  // replace the status that the caller is about to return, so each one is
+  // separate and neither escapes.
+  void ManagementClientImpl::CloseSenderAndReceiverAfterFailedOpen() noexcept
+  {
+    if (m_messageSenderOpen)
+    {
+      try
+      {
+        m_messageSender->Close({});
+      }
+      catch (std::exception const&)
+      {
+      }
+      m_messageSenderOpen = false;
+    }
+    if (m_messageReceiverOpen)
+    {
+      try
+      {
+        m_messageReceiver->Close({});
+      }
+      catch (std::exception const&)
+      {
+      }
+      m_messageReceiverOpen = false;
+    }
+  }
+
+  std::string ManagementClientImpl::GetOpenFailureDetail() const
+  {
+    std::lock_guard<std::mutex> lock(m_openCloseLock);
+    return m_openFailureDetail;
+  }
+
   _internal::ManagementOpenStatus ManagementClientImpl::Open(Context const& context)
   {
     std::unique_lock<std::mutex> lock(m_openCloseLock);
@@ -46,6 +103,10 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     {
       throw std::runtime_error("Management object is already open.");
     }
+
+    // A retry reuses this object, so a reason left by an earlier attempt must not be read as the
+    // reason for this one.
+    m_openFailureDetail.clear();
 
     try
     {
@@ -88,24 +149,42 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         auto senderResult{m_messageSender->Open(false, context)};
         if (senderResult)
         {
-          Log::Stream(Logger::Level::Error)
-              << "ManagementClientImpl::Open: Message sender open failed: " << senderResult;
+          std::stringstream detail;
+          detail << "the message sender for node '" << m_options.ManagementNodeName
+                 << "' did not open: " << senderResult;
+          m_openFailureDetail = detail.str();
+          Log::Stream(Logger::Level::Warning)
+              << "ManagementClientImpl::Open: Message sender open failed. Node: "
+              << m_options.ManagementNodeName << ". Error: " << senderResult << ".";
           return _internal::ManagementOpenStatus::Error;
         }
         m_messageSenderOpen = true;
         m_messageReceiver->Open(context);
         m_messageReceiverOpen = true;
       }
+      // Both handlers below swallow the exception and return, so the outer
+      // catch that closes these objects never runs for them. A sender that
+      // stays open stops the process in its own destructor, so close it here.
       catch (Azure::Core::OperationCancelledException const& e)
       {
+        // m_messageSenderOpen is set only after the sender open returned, and the receiver open
+        // is the next statement, so it names which of the two threw.
+        m_openFailureDetail = std::string("the message ")
+            + (m_messageSenderOpen ? "receiver" : "sender") + " open was cancelled: " + e.what();
         Log::Stream(Logger::Level::Warning)
             << "Operation cancelled opening message sender and receiver." << e.what();
+        CloseSenderAndReceiverAfterFailedOpen();
         return _internal::ManagementOpenStatus::Cancelled;
       }
       catch (std::runtime_error const& e)
       {
+        // This is the reason a reader needs. It names the transport, TLS or link failure that
+        // made the open fail, and the status alone cannot carry it.
+        m_openFailureDetail = std::string("the message ")
+            + (m_messageSenderOpen ? "receiver" : "sender") + " open threw: " + e.what();
         Log::Stream(Logger::Level::Warning)
             << "Exception thrown opening message sender and receiver." << e.what();
+        CloseSenderAndReceiverAfterFailedOpen();
         return _internal::ManagementOpenStatus::Error;
       }
 
@@ -117,7 +196,21 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         _internal::ManagementOpenStatus rv = std::get<0>(*result);
         if (rv != _internal::ManagementOpenStatus::Ok)
         {
-          Log::Stream(Logger::Level::Warning) << "Management operation failed to open.";
+          // The handler that completed the queue knows which link failed and what state it
+          // entered. Fall back to the status only when it gave nothing.
+          auto queuedDetail = std::get<1>(*result);
+          if (queuedDetail.empty())
+          {
+            std::stringstream detail;
+            detail << "the open completed with status " << ManagementOpenStatusName(rv)
+                   << " for node '" << m_options.ManagementNodeName << "'";
+            queuedDetail = detail.str();
+          }
+          m_openFailureDetail = queuedDetail;
+          Log::Stream(Logger::Level::Warning)
+              << "Management operation failed to open. Node: " << m_options.ManagementNodeName
+              << ". Status: " << ManagementOpenStatusName(rv) << ". Reason: " << queuedDetail
+              << ".";
           m_messageSender->Close(context);
           m_messageSenderOpen = false;
           m_messageReceiver->Close(context);
@@ -132,6 +225,7 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
 
       // If result is null, then it means that the context was cancelled. Close the things we opened
       // earlier (if any) and return the error.
+      m_openFailureDetail = "the caller's context was cancelled while the open was in flight";
       m_messageSender->Close({});
       m_messageSenderOpen = false;
       m_messageReceiver->Close({});
@@ -140,7 +234,12 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     }
     catch (...)
     {
-      Log::Stream(Logger::Level::Warning) << "Exception thrown during management open.";
+      // This handler rethrows, so the caller reads the reason from the exception itself. The
+      // reason is recorded anyway so both paths out of Open leave it set.
+      auto const exceptionText = CurrentExceptionText();
+      m_openFailureDetail = "the management open threw: " + exceptionText;
+      Log::Stream(Logger::Level::Warning)
+          << "Exception thrown during management open. " << exceptionText;
       // If an exception is thrown, ensure that the message sender and receiver are closed.
       if (m_messageSenderOpen)
       {
@@ -166,10 +265,27 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     try
     {
       // If the connection is authenticated, include the token in the message.
+      //
+      // Get the token again for each operation. The token that Open put in
+      // m_accessToken expires, and a management client lives for the life of the
+      // client that owns it. AuthenticateAudience returns the cached token and
+      // only goes to the service near the expiry. Give it the audience that Open
+      // gave it, so both calls use the same cache entry.
+      //
+      // Keep the "$management" test that set m_accessToken. The claims based
+      // security client uses the node name "$cbs", so its token stays empty and
+      // it does not come here. That is necessary: AuthenticateAudience holds the
+      // token mutex across the claims based security put, and that put uses a
+      // claims based security client.
+      //
+      // Do not put the new token in m_accessToken. This function runs on more
+      // than one thread and that member has no lock.
       if (!m_accessToken.Token.empty())
       {
+        auto accessToken{m_session->GetConnection()->AuthenticateAudience(
+            m_session, m_managementEntityPath + "/" + m_options.ManagementNodeName, context)};
         messageToSend.ApplicationProperties["security_token"]
-            = Models::AmqpValue{m_accessToken.Token};
+            = Models::AmqpValue{accessToken.Token};
       }
       messageToSend.ApplicationProperties.emplace("operation", operationToPerform);
       messageToSend.ApplicationProperties.emplace("type", typeOfOperation);
@@ -280,13 +396,26 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     }
 
     SetState(ManagementState::Closing);
+
+    // Close the message sender and the message receiver, even if one of the two closes fails. An
+    // object that stays open stops the process in its own destructor. Keep the first exception and
+    // give it to the caller after both objects are closed.
+    std::exception_ptr firstException;
+
     if (m_messageSender && m_messageSenderOpen)
     {
       if (m_options.EnableTrace)
       {
         Log::Stream(Logger::Level::Verbose) << "ManagementClient::Close Sender" << std::endl;
       }
-      m_messageSender->Close(context);
+      try
+      {
+        m_messageSender->Close(context);
+      }
+      catch (...)
+      {
+        firstException = std::current_exception();
+      }
       m_messageSenderOpen = false;
     }
     if (m_messageReceiver && m_messageReceiverOpen)
@@ -295,10 +424,28 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
       {
         Log::Stream(Logger::Level::Verbose) << "ManagementClient::Close Receiver" << std::endl;
       }
-      m_messageReceiver->Close(context);
+      try
+      {
+        m_messageReceiver->Close(context);
+      }
+      catch (...)
+      {
+        if (!firstException)
+        {
+          firstException = std::current_exception();
+        }
+      }
       m_messageReceiverOpen = false;
     }
+
+    // The management client is closed, even if a close failed. An object that failed to detach is
+    // not usable again.
     m_isOpen = false;
+
+    if (firstException)
+    {
+      std::rethrow_exception(firstException);
+    }
   }
 
   void ManagementClientImpl::OnMessageSenderStateChanged(
@@ -338,7 +485,7 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
             if (m_messageReceiverOpen)
             {
               SetState(ManagementState::Open);
-              m_openCompleteQueue.CompleteOperation(_internal::ManagementOpenStatus::Ok);
+              m_openCompleteQueue.CompleteOperation(_internal::ManagementOpenStatus::Ok, {});
             }
             break;
             // If the message sender is transitioning to an error or state other than open,
@@ -346,12 +493,19 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
           default:
           case _internal::MessageSenderState::Idle:
           case _internal::MessageSenderState::Closing:
-          case _internal::MessageSenderState::Error:
-            Log::Stream(Logger::Level::Warning) << "Message Sender Changed State to " << newState
-                                                << " while management client is opening";
+          case _internal::MessageSenderState::Error: {
+            Log::Stream(Logger::Level::Warning)
+                << "Message Sender Changed State to " << newState
+                << " while management client is opening"
+                << ". Node: " << m_options.ManagementNodeName << ".";
             SetState(ManagementState::Closing);
-            m_openCompleteQueue.CompleteOperation(_internal::ManagementOpenStatus::Error);
+            std::stringstream detail;
+            detail << "the message sender for node '" << m_options.ManagementNodeName
+                   << "' moved to " << newState << " while the management client was opening";
+            m_openCompleteQueue.CompleteOperation(
+                _internal::ManagementOpenStatus::Error, detail.str());
             break;
+          }
         }
         break;
       case ManagementState::Open:
@@ -461,7 +615,7 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
             if (m_messageSenderOpen)
             {
               SetState(ManagementState::Open);
-              m_openCompleteQueue.CompleteOperation(_internal::ManagementOpenStatus::Ok);
+              m_openCompleteQueue.CompleteOperation(_internal::ManagementOpenStatus::Ok, {});
             }
             break;
             // If the message receiver is transitioning to an error or state other than open,
@@ -469,12 +623,19 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
           default:
           case _internal::MessageReceiverState::Idle:
           case _internal::MessageReceiverState::Closing:
-          case _internal::MessageReceiverState::Error:
-            Log::Stream(Logger::Level::Warning) << "Message Receiver Changed State to " << newState
-                                                << " while management client is opening";
+          case _internal::MessageReceiverState::Error: {
+            Log::Stream(Logger::Level::Warning)
+                << "Message Receiver Changed State to " << newState
+                << " while management client is opening"
+                << ". Node: " << m_options.ManagementNodeName << ".";
             SetState(ManagementState::Closing);
-            m_openCompleteQueue.CompleteOperation(_internal::ManagementOpenStatus::Error);
+            std::stringstream detail;
+            detail << "the message receiver for node '" << m_options.ManagementNodeName
+                   << "' moved to " << newState << " while the management client was opening";
+            m_openCompleteQueue.CompleteOperation(
+                _internal::ManagementOpenStatus::Error, detail.str());
             break;
+          }
         }
         break;
       case ManagementState::Open:

@@ -8,6 +8,9 @@ parameters:
   - name: ServiceDirectory
     type: string
     default: not-specified
+  - name: PublishToVcpkgPartnerFeed
+    type: boolean
+    default: false
   - name: TestPipeline
     type: boolean
     default: false
@@ -86,10 +89,11 @@ jobs:
         image: $(WINDOWSVMIMAGE)
         os: windows
       variables:
-        apiviewParserVersion: "20240927.5"
+        apiviewParserVersion: "20261009.3"
         VCPKG_DEFAULT_TRIPLET: 'x64-windows-static'
         Package.EnableSBOMSigning: true
       steps:
+        - template: /eng/common/pipelines/templates/steps/create-authenticated-npmrc.yml
         - template: /eng/common/pipelines/templates/steps/set-default-branch.yml
         - template: /eng/common/pipelines/templates/steps/check-spelling.yml
           parameters:
@@ -109,15 +113,6 @@ jobs:
           parameters:
             SourceDirectory: $(Build.SourcesDirectory)
             BasePathLength: 75
-
-        - template: /eng/common/pipelines/templates/steps/verify-links.yml
-          parameters:
-            ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
-              Directory: ''
-              Urls: (eng/common/scripts/get-markdown-files-from-changed-files.ps1)
-            ${{ if ne(variables['Build.Reason'], 'PullRequest') }}:
-              Directory: sdk/${{ parameters.ServiceDirectory }}
-            CheckLinkGuidance: $true
 
         - ${{ each artifact in parameters.Artifacts }}:
           - template: /eng/common/pipelines/templates/steps/set-test-pipeline-version.yml
@@ -331,11 +326,12 @@ jobs:
             ArtifactPath: $(Build.ArtifactStagingDirectory)/PackageInfo
             ArtifactName: PackageInfo
 
-        - template: /eng/common/pipelines/templates/steps/create-apireview.yml
-          parameters:
-            ArtifactPath: $(Build.ArtifactStagingDirectory)/packages
-            Artifacts: ${{ parameters.Artifacts }}
-            ConfigFileDir: $(Build.ArtifactStagingDirectory)/PackageInfo
+        - ${{ if not(parameters.PublishToVcpkgPartnerFeed) }}:
+          - template: /eng/common/pipelines/templates/steps/create-apireview.yml
+            parameters:
+              ArtifactPath: $(Build.ArtifactStagingDirectory)/packages
+              Artifacts: ${{ parameters.Artifacts }}
+              ConfigFileDir: $(Build.ArtifactStagingDirectory)/PackageInfo
 
         - ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
           - ${{ each artifact in parameters.Artifacts }}:

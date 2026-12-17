@@ -1,5 +1,37 @@
 # Release History
 
+## 12.16.0-beta.2 (Unreleased)
+
+### Features Added
+
+### Breaking Changes
+
+### Bugs Fixed
+
+### Other Changes
+
+## 12.16.0-beta.1 (2026-11-06)
+
+### Features Added
+
+- Bumped up Account SAS version to `2027-03-07`.
+
+## 12.15.0 (2026-09-29)
+
+### Features Added
+
+- Features in `12.15.0-beta.1` are now generally available.
+
+### Bugs Fixed
+
+- Added a missing `<cstdint>` include, fixing the build with GCC 13 and later.
+
+## 12.15.0-beta.1 (2026-07-29)
+
+### Features Added
+
+- Bumped up Account SAS version to `2026-10-06`.
+
 ## 12.14.0 (2026-06-11)
 
 ### Features Added

@@ -5,13 +5,18 @@
 
 #include "azure/storage/blobs/rest_client.hpp"
 
+#include <azure/core/credentials/credentials.hpp>
+#include <azure/core/datetime.hpp>
+#include <azure/core/http/http.hpp>
 #include <azure/core/internal/client_options.hpp>
 #include <azure/core/internal/extendable_enumeration.hpp>
 #include <azure/core/match_conditions.hpp>
 #include <azure/core/modified_conditions.hpp>
 #include <azure/storage/common/access_conditions.hpp>
 #include <azure/storage/common/crypt.hpp>
+#include <azure/storage/common/internal/concurrent_transfer.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -20,6 +25,93 @@
 #include <vector>
 
 namespace Azure { namespace Storage { namespace Blobs {
+
+  class SessionCache;
+  class TokenCredentialSessionCache;
+
+  namespace _detail {
+    class SessionAuthenticationPolicy;
+    class TokenCredentialSessionCache;
+  } // namespace _detail
+
+  /**
+   * @brief Specifies how persisted session authentication is used.
+   */
+  enum class SessionMode
+  {
+    /**
+     * @brief Lets the SDK determine when to use sessions.
+     *
+     * @note Currently behaves the same as #Disabled.
+     */
+    Auto,
+
+    /**
+     * @brief Disables session authentication.
+     */
+    Disabled,
+
+    /**
+     * @brief Prefers session authentication for eligible requests.
+     *
+     * @note Requests without a usable cached session will wait for an in-flight acquisition, 
+     * if one exists (for the same container within the same cache)
+     * rather than immediately falling back to bearer authentication.
+     * Bearer authentication is used when session acquisition is temporarily unavailable,
+     * or when the service rejects a session.
+     */
+    Enabled,
+  };
+
+  /**
+   * @brief Configures persisted session authentication.
+   */
+  struct SessionOptions final
+  {
+    /**
+     * @brief The session authentication mode.
+     *
+     * In Auto mode, clients currently use bearer authentication.
+     */
+    SessionMode Mode = SessionMode::Auto;
+
+    /**
+     * @brief Account name used when signing requests. Required when it cannot be inferred from URL.
+     *
+     * For custom endpoints, both AccountName and Cache must be specified.
+     */
+    std::string AccountName;
+
+    /**
+     * @brief Optional session cache that can be shared by multiple clients.
+     *
+     * When unset, each independently constructed client creates its own cache. Clients derived
+     * from that client share its cache. For custom endpoints, both Cache and AccountName must be
+     * specified.
+     */
+    std::shared_ptr<SessionCache> Cache;
+  };
+
+  /**
+   * @brief Determines whether locality-aware routing is used for managed downloads.
+   */
+  enum class LayoutAwareRouting
+  {
+    /**
+     * @brief The client library determines whether locality-aware routing is enabled.
+     */
+    Auto,
+
+    /**
+     * @brief Locality-aware routing is disabled.
+     */
+    Disabled,
+
+    /**
+     * @brief Locality-aware routing is enabled.
+     */
+    Enabled,
+  };
 
   /**
    * @brief Audiences available for blob service
@@ -208,6 +300,31 @@ namespace Azure { namespace Storage { namespace Blobs {
     StorageChecksumAlgorithm Algorithm = StorageChecksumAlgorithm::None;
   };
 
+  namespace _detail {
+    struct BlobClientConfiguration
+    {
+      /**
+       * @brief Holds the customer provided key used when making requests.
+       */
+      Azure::Nullable<EncryptionKey> CustomerProvidedKey;
+
+      /**
+       * @brief Holds the encryption scope used when making requests.
+       */
+      Azure::Nullable<std::string> EncryptionScope;
+
+      /**
+       * @brief Upload TransferValidationOptions
+       */
+      Azure::Nullable<TransferValidationOptions> UploadValidationOptions;
+
+      /**
+       * @brief Download TransferValidationOptions
+       */
+      Azure::Nullable<TransferValidationOptions> DownloadValidationOptions;
+    };
+  } // namespace _detail
+
   /**
    * @brief Client options used to initialize all kinds of blob clients.
    */
@@ -260,6 +377,50 @@ namespace Azure { namespace Storage { namespace Blobs {
      * @brief Optional. Configures whether to do content validation for blob downloads.
      */
     Azure::Nullable<TransferValidationOptions> DownloadValidationOptions;
+
+    /**
+     * @brief Configures persisted session authentication.
+     */
+    Blobs::SessionOptions Session;
+  };
+
+  /**
+   * @brief Base type for caches that acquire and store persisted sessions.
+   *
+   * Session caches can be shared by multiple clients through #SessionOptions::Cache.
+   * Use #TokenCredentialSessionCache for TokenCredential-based session authentication.
+   */
+  class SessionCache {
+  public:
+    virtual ~SessionCache();
+
+  private:
+    friend class TokenCredentialSessionCache;
+    friend class _detail::SessionAuthenticationPolicy;
+
+    SessionCache();
+
+    std::shared_ptr<_detail::TokenCredentialSessionCache> m_cache;
+  };
+
+  /**
+   * @brief Acquires and caches container-scoped sessions using a TokenCredential.
+   */
+  class TokenCredentialSessionCache final : public SessionCache {
+  public:
+    /**
+     * @brief Creates a session cache backed by a TokenCredential.
+     *
+     * @param serviceUrl The Blob service URL.
+     * @param credential The credential used to create sessions.
+     * @param options Client options used by Create Session requests.
+     */
+    TokenCredentialSessionCache(
+        const std::string& serviceUrl,
+        std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
+        const BlobClientOptions& options);
+
+    ~TokenCredentialSessionCache() override;
   };
 
   /**
@@ -446,6 +607,25 @@ namespace Azure { namespace Storage { namespace Blobs {
   };
 
   /**
+   * @brief Specifies the format used by the service for the listing response payload.
+   */
+  enum class StorageResponseFormat
+  {
+    /**
+     * @brief Use the default response format, which is currently Apache Arrow.
+     */
+    Auto,
+    /**
+     * @brief Request the response in XML format.
+     */
+    Xml,
+    /**
+     * @brief Request the response in Apache Arrow format.
+     */
+    Arrow,
+  };
+
+  /**
    * @brief Optional parameters for #Azure::Storage::Blobs::BlobContainerClient::ListBlobs and
    * #Azure::Storage::Blobs::BlobContainerClient::ListBlobsByHierarchy.
    */
@@ -481,6 +661,17 @@ namespace Azure { namespace Storage { namespace Blobs {
      * @brief Specifies the relative path to list paths from.
      */
     Azure::Nullable<std::string> StartFrom;
+
+    /**
+     * @brief Specifies the relative path to list paths until.
+     * @note This option is only valid when ResponseFormat is set to StorageResponseFormat::Arrow.
+     */
+    Azure::Nullable<std::string> EndBefore;
+
+    /**
+     * @brief Specifies the response format the service should use for the listing response.
+     */
+    StorageResponseFormat ResponseFormat = StorageResponseFormat::Auto;
   };
 
   /**
@@ -766,7 +957,7 @@ namespace Azure { namespace Storage { namespace Blobs {
        * downloaded in a single request. Blobs larger than this limit will continue being downloaded
        * in chunks of size ChunkSize.
        */
-      int64_t InitialChunkSize = 256 * 1024 * 1024;
+      int64_t InitialChunkSize = 4 * 1024 * 1024;
 
       /**
        * @brief The maximum number of bytes in a single request.
@@ -776,13 +967,19 @@ namespace Azure { namespace Storage { namespace Blobs {
       /**
        * @brief The maximum number of threads that may be used in a parallel transfer.
        */
-      int32_t Concurrency = 5;
+      int32_t Concurrency = (std::min)(96, (std::max)(8, _internal::GetHardwareConcurrency()));
     } TransferOptions;
 
     /**
      * @brief Optional. Configures whether to do content validation for blob downloads.
      */
     Azure::Nullable<TransferValidationOptions> ValidationOptions;
+
+    /**
+     * @brief Determines whether locality-aware routing is used for the parallel range requests.
+     * Disabled by default.
+     */
+    Blobs::LayoutAwareRouting LayoutAwareRouting = Blobs::LayoutAwareRouting::Disabled;
   };
 
   /**
@@ -1012,7 +1209,7 @@ namespace Azure { namespace Storage { namespace Blobs {
        * @brief Blob smaller than this will be uploaded with a single upload operation. This value
        * cannot be larger than 5000 MiB.
        */
-      int64_t SingleUploadThreshold = 256 * 1024 * 1024;
+      int64_t SingleUploadThreshold = 4 * 1024 * 1024;
 
       /**
        * @brief The maximum number of bytes in a single request. This value cannot be larger than
@@ -1023,7 +1220,7 @@ namespace Azure { namespace Storage { namespace Blobs {
       /**
        * @brief The maximum number of threads that may be used in a parallel transfer.
        */
-      int32_t Concurrency = 5;
+      int32_t Concurrency = (std::min)(96, (std::max)(8, _internal::GetHardwareConcurrency()));
     } TransferOptions;
 
     /**
@@ -1756,6 +1953,27 @@ namespace Azure { namespace Storage { namespace Blobs {
   };
 
   namespace _detail {
+    /**
+     * @brief Optional parameters for BlobClient::GetLayout.
+     */
+    struct GetBlobLayoutOptions final
+    {
+      /**
+       * @brief The range of bytes for which to retrieve the layout.
+       */
+      Azure::Nullable<Core::Http::HttpRange> Range;
+
+      /**
+       * @brief The continuation token for retrieving the next page.
+       */
+      Azure::Nullable<std::string> ContinuationToken;
+
+      /**
+       * @brief Access conditions for the operation.
+       */
+      BlobAccessConditions AccessConditions;
+    };
+
     inline std::string TagsToString(const std::map<std::string, std::string>& tags)
     {
       return std::accumulate(

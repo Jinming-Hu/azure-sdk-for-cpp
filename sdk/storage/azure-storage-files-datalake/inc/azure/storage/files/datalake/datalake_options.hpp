@@ -9,7 +9,9 @@
 #include <azure/core/nullable.hpp>
 #include <azure/storage/blobs/blob_options.hpp>
 #include <azure/storage/common/access_conditions.hpp>
+#include <azure/storage/common/internal/concurrent_transfer.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -81,10 +83,15 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
   } // namespace Models
 
   using DownloadFileToOptions = Blobs::DownloadBlobToOptions;
+  /**
+   * @brief Determines whether locality-aware routing is used for managed file downloads.
+   */
+  using LayoutAwareRouting = Blobs::LayoutAwareRouting;
   using GetUserDelegationKeyOptions = Blobs::GetUserDelegationKeyOptions;
   using GetServicePropertiesOptions = Blobs::GetServicePropertiesOptions;
   using SetServicePropertiesOptions = Blobs::SetServicePropertiesOptions;
   using EncryptionKey = Blobs::EncryptionKey;
+  using SessionOptions = Blobs::SessionOptions;
 
   /**
    * Configures whether to do content validation for file uploads and downloads.
@@ -221,6 +228,11 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
      * @brief Optional. Configures whether to do content validation for file downloads.
      */
     Azure::Nullable<TransferValidationOptions> DownloadValidationOptions;
+
+    /**
+     * @brief Configures persisted session authentication for Blob endpoint download requests.
+     */
+    SessionOptions Session;
   };
 
   /**
@@ -1029,7 +1041,7 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
        * File smaller than this will be uploaded with a single upload operation. This value
        * cannot be larger than 5000 MiB.
        */
-      int64_t SingleUploadThreshold = 256 * 1024 * 1024;
+      int64_t SingleUploadThreshold = 4 * 1024 * 1024;
 
       /**
        * The maximum number of bytes in a single request. This value cannot be larger than
@@ -1040,7 +1052,7 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
       /**
        * The maximum number of threads that may be used in a parallel transfer.
        */
-      int32_t Concurrency = 5;
+      int32_t Concurrency = (std::min)(96, (std::max)(8, _internal::GetHardwareConcurrency()));
     } TransferOptions;
 
     /**

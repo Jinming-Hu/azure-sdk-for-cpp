@@ -408,31 +408,48 @@ namespace Azure { namespace Storage { namespace Test {
             blobContent.end()));
   }
 
-  TEST_F(AppendBlobClientTest, DISABLED_AppendBlockFromUriCrc64AccessCondition)
+  TEST_F(StorageTest, AppendBlockFromUriCrc64AccessCondition_PLAYBACKONLY_)
   {
-    auto appendBlobClient = GetAppendBlobClientForTest(RandomString());
-
-    const std::vector<uint8_t> blobContent = RandomBuffer(10);
+    if (!m_testContext.IsPlaybackMode())
+    {
+      GTEST_SKIP() << "Synthetic responses are playback-only.";
+    }
+    auto clientOptions = InitStorageClientOptions<Blobs::BlobClientOptions>();
+    ASSERT_FALSE(m_testProxy->GetRecordingId().empty());
+    std::vector<std::string> hashes;
+    clientOptions.PerRetryPolicies.push_back(
+        std::make_unique<PeekHttpRequestPolicy>([&](Core::Http::Request const& request) {
+          hashes.push_back(request.GetHeaders().at("x-ms-source-content-crc64"));
+          EXPECT_EQ(
+              request.GetHeaders().at("x-ms-copy-source"),
+              "https://account.blob.core.windows.net/container/source");
+        }));
+    Blobs::AppendBlobClient appendBlobClient(
+        "https://account.blob.core.windows.net/container/destination",
+        GetTestCredential(),
+        clientOptions);
+    const std::vector<uint8_t> blobContent(10, 'a');
     const std::vector<uint8_t> contentCrc64
         = Azure::Storage::Crc64Hash().Final(blobContent.data(), blobContent.size());
-
-    appendBlobClient.Create();
-    auto contentStream = Azure::Core::IO::MemoryBodyStream(blobContent.data(), blobContent.size());
-    appendBlobClient.AppendBlock(contentStream);
-
-    auto appendBlobClient2 = GetAppendBlobClientForTest(RandomString());
-    appendBlobClient2.Create();
-
     Blobs::AppendBlockFromUriOptions options;
     options.TransactionalContentHash = ContentHash();
     options.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Crc64;
     options.TransactionalContentHash.Value().Value = Azure::Core::Convert::Base64Decode(DummyCrc64);
-    EXPECT_THROW(
-        appendBlobClient2.AppendBlockFromUri(appendBlobClient.GetUrl() + GetSas(), options),
-        StorageException);
+    try
+    {
+      appendBlobClient.AppendBlockFromUri(
+          "https://account.blob.core.windows.net/container/source", options);
+      FAIL() << "Expected CRC64 mismatch.";
+    }
+    catch (StorageException const& exception)
+    {
+      EXPECT_EQ(exception.ErrorCode, "Crc64Mismatch");
+    }
     options.TransactionalContentHash.Value().Value = contentCrc64;
-    EXPECT_NO_THROW(
-        appendBlobClient2.AppendBlockFromUri(appendBlobClient.GetUrl() + GetSas(), options));
+    EXPECT_NO_THROW(appendBlobClient.AppendBlockFromUri(
+        "https://account.blob.core.windows.net/container/source", options));
+    EXPECT_EQ(
+        hashes, (std::vector<std::string>{DummyCrc64, Core::Convert::Base64Encode(contentCrc64)}));
   }
 
   TEST_F(AppendBlobClientTest, HighThroughputAppendBlob_LIVEONLY_)
@@ -468,7 +485,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(blobContent.size(), properties.BlobSize);
   }
 
-  TEST_F(AppendBlobClientTest, OAuthAppendBlockFromUri_SourceFileShare_PLAYBACKONLY_)
+  TEST_F(AppendBlobClientTest, OAuthAppendBlockFromUri_SourceFileShare)
   {
     auto shareClientOptions = InitStorageClientOptions<Files::Shares::ShareClientOptions>();
     shareClientOptions.ShareTokenIntent = Files::Shares::Models::ShareTokenIntent::Backup;
@@ -600,6 +617,53 @@ namespace Azure { namespace Storage { namespace Test {
       auto containerClient = serviceClient.GetBlobContainerClient(m_containerName);
       auto appendBlobClient = containerClient.GetAppendBlobClient(blobName);
       validateAllApis(appendBlobClient);
+    }
+  }
+
+  TEST_F(BlobContainerClientTest, ResponseTransactionalContentHashesAppendBlob)
+  {
+    auto appendBlobClient = m_blobContainerClient->GetAppendBlobClient(RandomString());
+    appendBlobClient.Create();
+
+    const std::vector<uint8_t> blobContent = RandomBuffer(static_cast<size_t>(512));
+    const std::vector<uint8_t> contentMd5
+        = Azure::Core::Cryptography::Md5Hash().Final(blobContent.data(), blobContent.size());
+    const std::vector<uint8_t> contentCrc64
+        = Azure::Storage::Crc64Hash().Final(blobContent.data(), blobContent.size());
+
+    {
+      auto contentStream
+          = Azure::Core::IO::MemoryBodyStream(blobContent.data(), blobContent.size());
+      Blobs::AppendBlockOptions options;
+      options.TransactionalContentHash = ContentHash();
+      options.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Md5;
+      options.TransactionalContentHash.Value().Value = contentMd5;
+      auto result = appendBlobClient.AppendBlock(contentStream, options).Value;
+      ASSERT_TRUE(result.TransactionalContentHash.HasValue());
+      EXPECT_EQ(result.TransactionalContentHash.Value().Algorithm, HashAlgorithm::Md5);
+      EXPECT_EQ(result.TransactionalContentHash.Value().Value, contentMd5);
+      ASSERT_TRUE(result.AdditionalTransactionalContentHash.HasValue());
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Algorithm, HashAlgorithm::Crc64);
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Value, contentCrc64);
+    }
+
+    {
+      const auto sourceBlobClient = appendBlobClient;
+
+      auto destBlobClient = m_blobContainerClient->GetAppendBlobClient(RandomString());
+      destBlobClient.Create();
+      Blobs::AppendBlockFromUriOptions options;
+      options.TransactionalContentHash = ContentHash();
+      options.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Md5;
+      options.TransactionalContentHash.Value().Value = contentMd5;
+      auto result
+          = destBlobClient.AppendBlockFromUri(sourceBlobClient.GetUrl() + GetSas(), options).Value;
+      ASSERT_TRUE(result.TransactionalContentHash.HasValue());
+      EXPECT_EQ(result.TransactionalContentHash.Value().Algorithm, HashAlgorithm::Md5);
+      EXPECT_EQ(result.TransactionalContentHash.Value().Value, contentMd5);
+      ASSERT_TRUE(result.AdditionalTransactionalContentHash.HasValue());
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Algorithm, HashAlgorithm::Crc64);
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Value, contentCrc64);
     }
   }
 

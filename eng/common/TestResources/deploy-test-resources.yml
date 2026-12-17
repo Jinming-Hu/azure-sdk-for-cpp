@@ -12,6 +12,7 @@ parameters:
   UseFederatedAuth: true
   PersistOidcToken: false
   SelfContainedPostScript: self-contained-test-resources-post.ps1
+  SkipEnvironmentSetup: false
 
 # SubscriptionConfiguration will be splatted into the parameters of the test
 # resources script. It should be JSON in the form:
@@ -42,7 +43,8 @@ parameters:
 steps:
   - template: /eng/common/pipelines/templates/steps/cache-ps-modules.yml
 
-  - template: /eng/common/TestResources/setup-environments.yml
+  - ${{ if eq(parameters.SkipEnvironmentSetup, false) }}:
+    - template: /eng/common/TestResources/setup-environments.yml
 
   - ${{ if eq(parameters.PersistOidcToken, true) }}:
     - task: AzureCLI@2
@@ -111,6 +113,12 @@ steps:
             -CI `
             -Force `
             -Verbose | Out-Null
+
+          # AzurePowerShell@5 ignores a nested script's exit code, so fail the task explicitly.
+          # $? stays true when the script succeeds after a native command leaves a nonzero $LASTEXITCODE.
+          if (!$? -and $LASTEXITCODE) {
+            exit $LASTEXITCODE
+          }
 
     - ${{ if eq(parameters.PersistOidcToken, true) }}:
       # ARM deployments that take longer than 10-15 minutes (e.g. HSM) can

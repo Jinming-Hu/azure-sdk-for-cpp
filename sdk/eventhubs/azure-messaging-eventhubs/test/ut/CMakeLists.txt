@@ -1,6 +1,8 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+# cspell: words umock aziotsharedutil
+
 cmake_minimum_required (VERSION 3.13)
 
 project (azure-messaging-eventhubs-test LANGUAGES CXX)
@@ -19,6 +21,7 @@ add_executable (
   azure-messaging-eventhubs-test
     azure_messaging_eventhubs_test.cpp
     checkpoint_store_test.cpp
+    connection_string_test.cpp
     consumer_client_test.cpp
     event_data_test.cpp
     eventhubs_admin_client_test.cpp
@@ -28,6 +31,9 @@ add_executable (
     processor_load_balancer_test.cpp
     processor_test.cpp
     producer_client_test.cpp
+    properties_cleanup_test.cpp
+    reattach_connection_string_test.cpp
+    reattach_policy_test.cpp
     retry_operation_test.cpp
     round_trip_test.cpp
     test_checkpoint_store.hpp
@@ -46,7 +52,13 @@ endif()
 if(USE_RUST_AMQP)
   target_compile_definitions(azure-messaging-eventhubs-test PRIVATE ENABLE_RUST_AMQP)
 else()
-  target_compile_definitions(azure-messaging-eventhubs-test PRIVATE ENABLE_UAMQP)
+  find_package(umock_c CONFIG REQUIRED)
+  find_package(azure_macro_utils_c CONFIG REQUIRED)
+  find_package(azure_c_shared_utility CONFIG REQUIRED)
+  target_compile_definitions(azure-messaging-eventhubs-test PRIVATE ENABLE_UAMQP _azure_TESTING_BUILD)
+  target_include_directories(azure-messaging-eventhubs-test SYSTEM PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../core/azure-core-amqp/src/impl/uamqp/vendor/azure-uamqp-c/inc)
+  target_link_libraries(azure-messaging-eventhubs-test PRIVATE umock_c azure_macro_utils_c aziotsharedutil)
 endif()
 
 target_link_libraries(
@@ -66,6 +78,11 @@ target_include_directories (
       PRIVATE 
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../src>)
 
+# The default ctest timeout is 10000000 seconds, so a test that hangs holds the
+# pipeline until the job itself times out.
+set(AZURE_EVENTHUBS_CTEST_TIMEOUT "1200" CACHE STRING
+    "Per-test ctest timeout in seconds for the Event Hubs tests.")
+
 if (NOT DISABLE_TEST_DISCOVERY)
   # gtest_add_tests will scan the test from azure-messaging-eventhubs-test and call add_test
   # for each test to ctest. This enables `ctest -r` to run specific tests directly.
@@ -73,5 +90,6 @@ if (NOT DISABLE_TEST_DISCOVERY)
     TEST_PREFIX azure-messaging-eventhubs.
     NO_PRETTY_TYPES
     NO_PRETTY_VALUES
+    PROPERTIES TIMEOUT ${AZURE_EVENTHUBS_CTEST_TIMEOUT}
     DISCOVERY_TIMEOUT 600)
 endif()

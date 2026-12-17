@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 #pragma once
+#include <azure/core/context.hpp>
 #include <azure/core/http/policies/policy.hpp>
 #include <azure/messaging/eventhubs/eventhubs_exception.hpp>
 
@@ -48,20 +49,27 @@ namespace Azure { namespace Messaging { namespace EventHubs { namespace _detail 
     bool WasLastAttempt(int32_t attempt) { return attempt >= m_retryOptions.MaxRetries; }
 
     bool ShouldRetry(
-        bool response,
-        int32_t attempt,
-        std::chrono::milliseconds& retryAfter,
-        double jitterFactor = -1);
-
-    bool ShouldRetry(
         Azure::Messaging::EventHubs::EventHubsException const& exception,
         int32_t attempt,
         std::chrono::milliseconds& retryAfter,
         double jitterFactor = -1);
 
   public:
-    explicit RetryOperation(Azure::Core::Http::Policies::RetryOptions& retryOptions)
-        : m_retryOptions(std::move(retryOptions))
+    // A caller with its own recovery loop uses this only for the backoff math.
+    bool ShouldRetry(
+        bool response,
+        int32_t attempt,
+        std::chrono::milliseconds& retryAfter,
+        double jitterFactor = -1);
+
+    // Honours a retry delay while staying responsive to cancellation. Shared so a caller with its
+    // own recovery loop waits the same way `Execute` does.
+    static void WaitForRetryDelay(
+        std::chrono::milliseconds retryAfter,
+        Azure::Core::Context const& context);
+
+    explicit RetryOperation(Azure::Core::Http::Policies::RetryOptions const& retryOptions)
+        : m_retryOptions(retryOptions)
     {
     }
 
@@ -76,6 +84,6 @@ namespace Azure { namespace Messaging { namespace EventHubs { namespace _detail 
       return *this;
     }
 
-    bool Execute(std::function<bool()> operation);
+    bool Execute(std::function<bool()> operation, Azure::Core::Context const& context);
   };
 }}}} // namespace Azure::Messaging::EventHubs::_detail

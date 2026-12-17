@@ -217,10 +217,11 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     }
     auto response = m_blobClient.Download(
         blobOptions,
-        options.IncludeUserPrincipalName.HasValue() ? context.WithValue(
-            Blobs::_detail::DataLakeInteroperabilityExtraOptionsKey,
-            options.IncludeUserPrincipalName.Value())
-                                                    : context);
+        options.IncludeUserPrincipalName.HasValue()
+            ? context.WithValue(
+                  Blobs::_detail::DataLakeInteroperabilityExtraOptionsKey,
+                  options.IncludeUserPrincipalName.Value())
+            : context);
     Models::DownloadFileResult ret;
     ret.Body = std::move(response.Value.BodyStream);
     ret.Details.HttpHeaders = std::move(response.Value.Details.HttpHeaders);
@@ -253,6 +254,7 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     ret.Details.EncryptionKeySha256 = std::move(response.Value.Details.EncryptionKeySha256);
     ret.Details.EncryptionScope = std::move(response.Value.Details.EncryptionScope);
     ret.Details.IsServerEncrypted = response.Value.Details.IsServerEncrypted;
+    ret.Details.DownloadHint = std::move(response.Value.Details.DownloadHint);
     auto& headers = response.RawResponse->GetHeaders();
     auto encryptionContext = headers.find(_detail::EncryptionContextHeaderName);
     if (encryptionContext != headers.end())
@@ -364,6 +366,7 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     ret.Details.EncryptionKeySha256 = std::move(response.Value.Details.EncryptionKeySha256);
     ret.Details.EncryptionScope = std::move(response.Value.Details.EncryptionScope);
     ret.Details.IsServerEncrypted = response.Value.Details.IsServerEncrypted;
+    ret.Details.DownloadHint = std::move(response.Value.Details.DownloadHint);
     return Azure::Response<Models::DownloadFileToResult>(
         std::move(ret), std::move(response.RawResponse));
   }
@@ -404,6 +407,7 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     ret.Details.EncryptionKeySha256 = std::move(response.Value.Details.EncryptionKeySha256);
     ret.Details.EncryptionScope = std::move(response.Value.Details.EncryptionScope);
     ret.Details.IsServerEncrypted = response.Value.Details.IsServerEncrypted;
+    ret.Details.DownloadHint = std::move(response.Value.Details.DownloadHint);
     return Azure::Response<Models::DownloadFileToResult>(
         std::move(ret), std::move(response.RawResponse));
   }

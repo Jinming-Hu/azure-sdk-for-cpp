@@ -14,6 +14,11 @@
 #include "azure/core/amqp/internal/session.hpp"
 
 #if ENABLE_UAMQP
+#include "../../src/impl/uamqp/network/private/transport_impl.hpp"
+
+#include <azure_c_shared_utility/socketio.h>
+#include <azure_c_shared_utility/xio.h>
+
 #undef USE_NATIVE_BROKER
 #elif ENABLE_RUST_AMQP
 #define USE_NATIVE_BROKER
@@ -27,8 +32,13 @@
 #include <azure/core/platform.hpp>
 #include <azure/core/url.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <exception>
 #include <functional>
+#include <future>
 #include <random>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -354,6 +364,198 @@ namespace Azure { namespace Core { namespace Amqp { namespace Tests {
     EXPECT_NO_THROW(CloseAmqpConnection(connection));
   }
 
+  // A close that fails must leave the message receiver closed. Before the correction, the receiver
+  // kept its open flag, and the destructor of the receiver stopped the process.
+  // See https://github.com/Azure/azure-sdk-for-cpp/issues/7323.
+  TEST_F(TestMessageSendReceive, ReceiverCloseWithCancelledContext)
+  {
+    auto connection{
+        CreateAmqpConnection(testing::UnitTest::GetInstance()->current_test_info()->name(), true)};
+    auto session{CreateAmqpSession(connection, {})};
+
+#if !defined(USE_NATIVE_BROKER)
+    // The mock server must attach the link. Without a service endpoint, the peer never sends the
+    // attach, the receiver stays below the Open state, and the close returns without a look at the
+    // context.
+    class ReceiverLinkEndpoint : public MessageTests::MockServiceEndpoint {
+    public:
+      ReceiverLinkEndpoint(
+          std::string const& name,
+          MessageTests::MockServiceEndpointOptions const& options)
+          : MockServiceEndpoint(name, options)
+      {
+      }
+      virtual ~ReceiverLinkEndpoint() = default;
+
+    private:
+      void MessageReceived(
+          std::string const& linkName,
+          std::shared_ptr<Azure::Core::Amqp::Models::AmqpMessage> const& message) override
+      {
+        GTEST_LOG_(INFO) << "Message received on link " << linkName << ": " << *message;
+      }
+    };
+
+    MessageTests::MockServiceEndpointOptions mockServiceEndpointOptions{};
+    mockServiceEndpointOptions.EnableTrace = true;
+    auto receiverEndpoint
+        = std::make_shared<ReceiverLinkEndpoint>("MyTarget", mockServiceEndpointOptions);
+    m_mockServer.AddServiceEndpoint(receiverEndpoint);
+#endif
+
+    StartServerListening();
+    {
+#if ENABLE_UAMQP
+      class ReceiverEvents : public MessageReceiverEvents {
+      public:
+        Azure::Core::Amqp::Common::_internal::AsyncOperationQueue<MessageReceiverState>
+            StateChangeQueue;
+
+      private:
+        void OnMessageReceiverStateChanged(
+            MessageReceiver const& receiver,
+            MessageReceiverState newState,
+            MessageReceiverState oldState) override
+        {
+          GTEST_LOG_(INFO) << "Message receiver state changed: " << oldState << " -> " << newState;
+          (void)receiver;
+          (void)oldState;
+          StateChangeQueue.CompleteOperation(newState);
+        }
+
+        Models::AmqpValue OnMessageReceived(
+            MessageReceiver const&,
+            std::shared_ptr<Models::AmqpMessage> const&) override
+        {
+          return Models::AmqpValue();
+        }
+
+        void OnMessageReceiverDisconnected(
+            MessageReceiver const&,
+            Models::_internal::AmqpError const& error) override
+        {
+          GTEST_LOG_(INFO) << "Message receiver disconnected: " << error;
+        }
+      };
+      ReceiverEvents receiverEvents;
+#endif
+
+      MessageReceiverOptions options;
+      options.Name = "Test Receiver";
+      // The mock server builds its message sender from this target, so the target needs an
+      // address.
+      options.MessageTarget = "MyReceiverTarget";
+      MessageReceiver receiver(session.CreateMessageReceiver(
+          "MyTarget",
+          options
+#if ENABLE_UAMQP
+          ,
+          &receiverEvents
+#endif
+          ));
+
+      EXPECT_NO_THROW(receiver.Open());
+
+#if ENABLE_UAMQP
+      // Wait until the receiver reaches the Open state. The close waits on the context only when
+      // the receiver is in the Open state or in the Closing state.
+      Azure::Core::Context waitContext{Azure::DateTime::clock::now() + std::chrono::seconds(30)};
+      MessageReceiverState currentState{MessageReceiverState::Idle};
+      while (currentState != MessageReceiverState::Open)
+      {
+        auto stateChange = receiverEvents.StateChangeQueue.WaitForResult(waitContext);
+        ASSERT_TRUE(stateChange) << "The message receiver did not reach the Open state.";
+        currentState = std::get<0>(*stateChange);
+      }
+#endif
+
+      Azure::Core::Context cancelledContext;
+      cancelledContext.Cancel();
+
+#if ENABLE_UAMQP
+      // The uAMQP close waits for the detach on the context. The cancelled context makes that wait
+      // fail, so the close throws. The receiver must still go to the closed state, which the
+      // destructor below tests.
+      EXPECT_THROW(receiver.Close(cancelledContext), Azure::Core::OperationCancelledException);
+#else
+      // The Rust transport does not wait on the context during the close, so the close succeeds.
+      EXPECT_NO_THROW(receiver.Close(cancelledContext));
+#endif
+
+      // The message receiver is destroyed here. The destructor must not stop the process.
+    }
+
+    StopServerListening();
+    EndAmqpSession(session);
+    CloseAmqpConnection(connection);
+  }
+
+  // A close that fails must leave the message sender closed. Before the correction, the sender kept
+  // its open flag, and the destructor of the sender stopped the process. The sender also kept the
+  // async operation on the connection, and the destructor of the connection stopped the process.
+  // See https://github.com/Azure/azure-sdk-for-cpp/issues/7323.
+  TEST_F(TestMessageSendReceive, SenderCloseWithCancelledContext)
+  {
+    auto connection{
+        CreateAmqpConnection(testing::UnitTest::GetInstance()->current_test_info()->name(), true)};
+    auto session{CreateAmqpSession(connection, {})};
+
+#if !defined(USE_NATIVE_BROKER)
+    class SenderLinkEndpoint : public MessageTests::MockServiceEndpoint {
+    public:
+      SenderLinkEndpoint(
+          std::string const& name,
+          MessageTests::MockServiceEndpointOptions const& options)
+          : MockServiceEndpoint(name, options)
+      {
+      }
+      virtual ~SenderLinkEndpoint() = default;
+
+    private:
+      void MessageReceived(
+          std::string const& linkName,
+          std::shared_ptr<Azure::Core::Amqp::Models::AmqpMessage> const& message) override
+      {
+        GTEST_LOG_(INFO) << "Message received on link " << linkName << ": " << *message;
+      }
+    };
+
+    MessageTests::MockServiceEndpointOptions mockServiceEndpointOptions{};
+    mockServiceEndpointOptions.EnableTrace = true;
+    auto senderEndpoint
+        = std::make_shared<SenderLinkEndpoint>("MyTarget", mockServiceEndpointOptions);
+    m_mockServer.AddServiceEndpoint(senderEndpoint);
+#endif
+
+    StartServerListening();
+    {
+      MessageSenderOptions options;
+      options.MessageSource = "MySource";
+
+      MessageSender sender(session.CreateMessageSender("MyTarget", options));
+      EXPECT_FALSE(sender.Open());
+
+      Azure::Core::Context cancelledContext;
+      cancelledContext.Cancel();
+
+#if ENABLE_UAMQP
+      // The uAMQP close waits for the detach on the context. The cancelled context makes that wait
+      // fail, so the close throws. The sender must still go to the closed state, which the
+      // destructor below tests.
+      EXPECT_THROW(sender.Close(cancelledContext), Azure::Core::OperationCancelledException);
+#else
+      // The Rust transport does not wait on the context during the close, so the close succeeds.
+      EXPECT_NO_THROW(sender.Close(cancelledContext));
+#endif
+
+      // The message sender is destroyed here. The destructor must not stop the process.
+    }
+
+    StopServerListening();
+    EndAmqpSession(session);
+    CloseAmqpConnection(connection);
+  }
+
 #if ENABLE_UAMQP
 #if !defined(USE_NATIVE_BROKER)
   TEST_F(TestMessageSendReceive, TestLocalhostVsTls)
@@ -569,6 +771,457 @@ namespace Azure { namespace Core { namespace Amqp { namespace Tests {
   }
 
 #if ENABLE_UAMQP
+#if !defined(USE_NATIVE_BROKER)
+  TEST_F(TestMessageSendReceive, SenderLateSettlementDoesNotCompleteNextSend)
+  {
+    // This endpoint settles each message after the send that carried it gave up.
+    class SlowSenderLinkEndpoint : public MessageTests::MockServiceEndpoint {
+    public:
+      SlowSenderLinkEndpoint(
+          std::string const& name,
+          MessageTests::MockServiceEndpointOptions const& options)
+          : MockServiceEndpoint(name, options)
+      {
+      }
+
+      virtual ~SlowSenderLinkEndpoint() = default;
+
+      Azure::Core::Amqp::Models::AmqpValue OnMessageReceived(
+          Azure::Core::Amqp::_internal::MessageReceiver const& receiver,
+          std::shared_ptr<Azure::Core::Amqp::Models::AmqpMessage> const& message) override
+      {
+        std::this_thread::sleep_for(
+            m_messagesReceived++ == 0 ? std::chrono::seconds(2) : std::chrono::seconds(5));
+        return MockServiceEndpoint::OnMessageReceived(receiver, message);
+      }
+
+    private:
+      void MessageReceived(
+          std::string const& linkName,
+          std::shared_ptr<Azure::Core::Amqp::Models::AmqpMessage> const& message) override
+      {
+        GTEST_LOG_(INFO) << "Message received on link " << linkName << ": " << *message;
+      }
+
+      int m_messagesReceived{0};
+    };
+
+    MessageTests::MockServiceEndpointOptions mockServiceEndpointOptions{};
+    mockServiceEndpointOptions.EnableTrace = true;
+    auto senderEndpoint
+        = std::make_shared<SlowSenderLinkEndpoint>("localhost/ingress", mockServiceEndpointOptions);
+    m_mockServer.AddServiceEndpoint(senderEndpoint);
+
+    auto connection{CreateAmqpConnection()};
+    auto session{CreateAmqpSession(connection)};
+
+    StartServerListening();
+
+    {
+      MessageSenderOptions options;
+      options.Name = "sender-link";
+      options.MessageSource = "ingress";
+      // An unsettled send waits for the disposition of the server.
+      options.SettleMode = SenderSettleMode::Unsettled;
+      options.MaxMessageSize = 65536;
+      MessageSender sender(session.CreateMessageSender("localhost/ingress", options));
+      EXPECT_FALSE(sender.Open());
+
+      Azure::Core::Amqp::Models::AmqpMessage message;
+      message.SetBody(Azure::Core::Amqp::Models::AmqpValue{"Hello"});
+
+      auto firstResult = sender.Send(
+          message,
+          Azure::Core::Context{Azure::DateTime::clock::now() + std::chrono::milliseconds(500)});
+      EXPECT_EQ(std::get<0>(firstResult), MessageSendStatus::Cancelled);
+
+      // The server settles the first message here, after the first send gave up.
+      std::this_thread::sleep_for(std::chrono::seconds(3));
+
+      auto secondSendStart = std::chrono::steady_clock::now();
+      auto secondResult = sender.Send(
+          message,
+          Azure::Core::Context{Azure::DateTime::clock::now() + std::chrono::milliseconds(500)});
+      auto secondSendTime = std::chrono::steady_clock::now() - secondSendStart;
+
+      EXPECT_EQ(std::get<0>(secondResult), MessageSendStatus::Cancelled);
+      EXPECT_GE(secondSendTime, std::chrono::milliseconds(400));
+
+      // Let the second message settle, so the close finds no operation in flight.
+      std::this_thread::sleep_for(std::chrono::seconds(6));
+
+      sender.Close();
+    }
+    StopServerListening();
+
+    EndAmqpSession(session);
+    CloseAmqpConnection(connection);
+  }
+#endif // !defined(USE_NATIVE_BROKER)
+
+#if ENABLE_UAMQP
+#if !defined(USE_NATIVE_BROKER)
+  TEST_F(TestMessageSendReceive, SenderCloseWhileUnsettledSendIgnoresLateDisposition)
+  {
+    class DelayedSenderLinkEndpoint final : public MessageTests::MockServiceEndpoint {
+    public:
+      DelayedSenderLinkEndpoint(
+          std::string const& name,
+          MessageTests::MockServiceEndpointOptions const& options)
+          : MockServiceEndpoint(name, options),
+            m_transferReceived{m_transferReceivedPromise.get_future()},
+            m_settlementReleased{m_settlementReleasedPromise.get_future()}
+      {
+      }
+
+      std::future_status WaitForTransfer(std::chrono::milliseconds timeout)
+      {
+        return m_transferReceived.wait_for(timeout);
+      }
+
+      void ReleaseSettlement() { m_settlementReleasedPromise.set_value(); }
+
+      Azure::Core::Amqp::Models::AmqpValue OnMessageReceived(
+          Azure::Core::Amqp::_internal::MessageReceiver const& receiver,
+          std::shared_ptr<Azure::Core::Amqp::Models::AmqpMessage> const& message) override
+      {
+        m_transferReceivedPromise.set_value();
+        m_settlementReleased.wait();
+        return MockServiceEndpoint::OnMessageReceived(receiver, message);
+      }
+
+    private:
+      void MessageReceived(
+          std::string const&,
+          std::shared_ptr<Azure::Core::Amqp::Models::AmqpMessage> const&) override
+      {
+      }
+
+      std::promise<void> m_transferReceivedPromise;
+      std::future<void> m_transferReceived;
+      std::promise<void> m_settlementReleasedPromise;
+      std::future<void> m_settlementReleased;
+    };
+
+    MessageTests::MockServiceEndpointOptions mockServiceEndpointOptions{};
+    mockServiceEndpointOptions.EnableTrace = true;
+    auto senderEndpoint = std::make_shared<DelayedSenderLinkEndpoint>(
+        "localhost/ingress", mockServiceEndpointOptions);
+    m_mockServer.AddServiceEndpoint(senderEndpoint);
+
+    auto connection{CreateAmqpConnection()};
+    auto session{CreateAmqpSession(connection)};
+
+    StartServerListening();
+
+    {
+      MessageSenderOptions options;
+      options.Name = "sender-link";
+      options.MessageSource = "ingress";
+      options.SettleMode = SenderSettleMode::Unsettled;
+      options.MaxMessageSize = 65536;
+      MessageSender sender(session.CreateMessageSender("localhost/ingress", options));
+      EXPECT_FALSE(sender.Open());
+
+      Azure::Core::Amqp::Models::AmqpMessage message;
+      message.SetBody(Azure::Core::Amqp::Models::AmqpValue{"Hello"});
+
+      std::promise<void> sendFinishedPromise;
+      auto sendFinished = sendFinishedPromise.get_future();
+      std::exception_ptr sendException;
+      std::thread sendWorker([&]() {
+        try
+        {
+          (void)sender.Send(message);
+        }
+        catch (...)
+        {
+          sendException = std::current_exception();
+        }
+        sendFinishedPromise.set_value();
+      });
+
+      EXPECT_EQ(
+          senderEndpoint->WaitForTransfer(std::chrono::seconds(5)), std::future_status::ready);
+
+      std::promise<void> closeStartedPromise;
+      auto closeStarted = closeStartedPromise.get_future();
+      std::promise<void> closeFinishedPromise;
+      auto closeFinished = closeFinishedPromise.get_future();
+      std::exception_ptr closeException;
+      std::thread closeWorker([&]() {
+        closeStartedPromise.set_value();
+        try
+        {
+          sender.Close(
+              Azure::Core::Context{Azure::DateTime::clock::now() + std::chrono::seconds(5)});
+        }
+        catch (...)
+        {
+          closeException = std::current_exception();
+        }
+        closeFinishedPromise.set_value();
+      });
+
+      EXPECT_EQ(closeStarted.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+
+      EXPECT_EQ(sendFinished.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+      senderEndpoint->ReleaseSettlement();
+
+      EXPECT_EQ(closeFinished.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+      sendWorker.join();
+      closeWorker.join();
+      EXPECT_EQ(sendException, nullptr);
+      EXPECT_EQ(closeException, nullptr);
+    }
+    StopServerListening();
+
+    EndAmqpSession(session);
+    CloseAmqpConnection(connection);
+  }
+#endif // !defined(USE_NATIVE_BROKER)
+#endif // ENABLE_UAMQP
+
+#if ENABLE_UAMQP
+#if !defined(USE_NATIVE_BROKER)
+  namespace {
+    // A service endpoint that accepts a sender link and ignores what arrives on it.
+    class QuietSenderLinkEndpoint final : public MessageTests::MockServiceEndpoint {
+    public:
+      QuietSenderLinkEndpoint(
+          std::string const& name,
+          MessageTests::MockServiceEndpointOptions const& options)
+          : MockServiceEndpoint(name, options)
+      {
+      }
+
+      virtual ~QuietSenderLinkEndpoint() = default;
+
+    private:
+      void MessageReceived(
+          std::string const&,
+          std::shared_ptr<Azure::Core::Amqp::Models::AmqpMessage> const&) override
+      {
+      }
+    };
+
+    bool WaitForLinkDetached(MessageSender const& sender, std::chrono::seconds timeout)
+    {
+      auto const deadline = std::chrono::system_clock::now() + timeout;
+      while (!sender.IsLinkDetached() && std::chrono::system_clock::now() < deadline)
+      {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      }
+      return sender.IsLinkDetached();
+    }
+  } // namespace
+
+  // A sender whose peer has gone away must say so, rather than leaving a caller to discover it from
+  // a call that throws. The connection is closed while the link is still up, because uAMQP reaches
+  // the link that way through on_session_state_changed and never raises the link detach event.
+  TEST_F(TestMessageSendReceive, SenderReportsTheLinkGoneWhenTheConnectionClosesWithoutADetach)
+  {
+    MessageTests::MockServiceEndpointOptions mockServiceEndpointOptions{};
+    m_mockServer.AddServiceEndpoint(
+        std::make_shared<QuietSenderLinkEndpoint>("localhost/ingress", mockServiceEndpointOptions));
+
+    auto connection{CreateAmqpConnection({})};
+    auto session{CreateAmqpSession(connection)};
+
+    StartServerListening();
+
+    {
+      MessageSenderOptions options;
+      options.SettleMode = SenderSettleMode::Settled;
+      options.MaxMessageSize = 65536;
+      options.MessageSource = "ingress";
+      options.Name = "sender-link";
+      MessageSender sender(session.CreateMessageSender("localhost/ingress", options));
+      EXPECT_FALSE(sender.Open());
+
+      // An attached link is not detached.
+      EXPECT_FALSE(sender.IsLinkDetached());
+
+      // Take the connection away, leaving the link attached. No DETACH is sent.
+      m_mockServer.CloseConnectionsWithoutDetachingLinks();
+
+      EXPECT_TRUE(WaitForLinkDetached(sender, std::chrono::seconds(30)))
+          << "The sender never observed the connection going away, so a caller holding it has no "
+             "way to tell that it is unusable, and the first call that touches the link is what "
+             "reports the failure.";
+
+      // A sender whose peer is gone must still close. The network close can report a failure, but
+      // the teardown has to run, because the destructor stops the process on a sender that is
+      // still open.
+      try
+      {
+        sender.Close();
+      }
+      catch (std::exception const& ex)
+      {
+        GTEST_LOG_(INFO) << "Close of a detached sender reported: " << ex.what();
+      }
+      // The sender is destroyed here. Reaching the end of the test is the assertion.
+    }
+
+    StopServerListening();
+    EXPECT_NO_THROW(EndAmqpSession(session));
+    EXPECT_NO_THROW(CloseAmqpConnection(connection));
+  }
+
+  // CreateBatch reads the negotiated maximum message size on every call. That read used to go to
+  // the link, so it threw once the peer was gone. The value is fixed when the peer's ATTACH
+  // arrives, so a stored copy stays correct after the link goes.
+  TEST_F(TestMessageSendReceive, SenderKeepsTheMaxMessageSizeAfterThePeerGoesAway)
+  {
+    MessageTests::MockServiceEndpointOptions mockServiceEndpointOptions{};
+    m_mockServer.AddServiceEndpoint(
+        std::make_shared<QuietSenderLinkEndpoint>("localhost/ingress", mockServiceEndpointOptions));
+
+    auto connection{CreateAmqpConnection({})};
+    auto session{CreateAmqpSession(connection)};
+
+    StartServerListening();
+
+    {
+      MessageSenderOptions options;
+      options.SettleMode = SenderSettleMode::Settled;
+      options.MaxMessageSize = 65536;
+      options.MessageSource = "ingress";
+      options.Name = "sender-link";
+      MessageSender sender(session.CreateMessageSender("localhost/ingress", options));
+      EXPECT_FALSE(sender.Open());
+
+      std::uint64_t sizeWhileAttached{};
+      ASSERT_NO_THROW(sizeWhileAttached = sender.GetMaxMessageSize());
+
+      // Take the connection away, leaving the link attached, which is the shape seen in production.
+      m_mockServer.CloseConnectionsWithoutDetachingLinks();
+
+      ASSERT_TRUE(WaitForLinkDetached(sender, std::chrono::seconds(30)))
+          << "The peer never went away, so this test would not prove anything.";
+      // Without the stored value this read reaches the link, finds it is no longer attached, and
+      // throws "Could not get peer max message size."
+      std::uint64_t sizeAfterThePeerLeft{};
+      EXPECT_NO_THROW(sizeAfterThePeerLeft = sender.GetMaxMessageSize())
+          << "Reading the maximum message size must not depend on a live link.";
+      EXPECT_EQ(sizeWhileAttached, sizeAfterThePeerLeft);
+
+      try
+      {
+        sender.Close();
+      }
+      catch (std::exception const& ex)
+      {
+        GTEST_LOG_(INFO) << "Close of a detached sender reported: " << ex.what();
+      }
+    }
+
+    StopServerListening();
+    EXPECT_NO_THROW(EndAmqpSession(session));
+    EXPECT_NO_THROW(CloseAmqpConnection(connection));
+  }
+
+  namespace {
+    // A socket IO that fails every large send once armed. Only transfer frames are large, so the
+    // connection still sends its small frames (flow, empty) until the test sends a message.
+    struct FailingSocketIo final
+    {
+      static std::atomic<bool> Armed;
+      static std::atomic<int> FailedSends;
+
+      static int Send(
+          CONCRETE_IO_HANDLE io,
+          const void* buffer,
+          size_t size,
+          ON_SEND_COMPLETE onSendComplete,
+          void* callbackContext)
+      {
+        if (Armed && size >= 1024)
+        {
+          ++FailedSends;
+          return 1;
+        }
+        return socketio_get_interface_description()->concrete_io_send(
+            io, buffer, size, onSendComplete, callbackContext);
+      }
+
+      static IO_INTERFACE_DESCRIPTION const* Get()
+      {
+        static IO_INTERFACE_DESCRIPTION const description = [] {
+          IO_INTERFACE_DESCRIPTION result = *socketio_get_interface_description();
+          result.concrete_io_send = Send;
+          return result;
+        }();
+        return &description;
+      }
+    };
+    std::atomic<bool> FailingSocketIo::Armed{false};
+    std::atomic<int> FailingSocketIo::FailedSends{0};
+  } // namespace
+
+  // When a write fails, uAMQP ends the connection, and the link settles the delivery that is being
+  // sent. The next frame of the same transfer then fails, and the sender used to remove the
+  // already removed send from its now empty queue, which read memory at index SIZE_MAX (#7549).
+  TEST_F(TestMessageSendReceive, SenderReportsAFailedWriteInAMultiFrameTransfer)
+  {
+    // The service session cannot end once its peer is gone, so it keeps polling until the mock is
+    // destroyed. A mock local to the test is destroyed before TearDown checks for idle.
+    MessageTests::AmqpServerMock mockServer;
+    MessageTests::MockServiceEndpointOptions mockServiceEndpointOptions{};
+    mockServer.AddServiceEndpoint(
+        std::make_shared<QuietSenderLinkEndpoint>("localhost/ingress", mockServiceEndpointOptions));
+    mockServer.SetMaxFrameSize(4096);
+
+    FailingSocketIo::Armed = false;
+    FailingSocketIo::FailedSends = 0;
+    std::string const hostName{"localhost"};
+    SOCKETIO_CONFIG socketConfig{hostName.c_str(), mockServer.GetPort(), nullptr};
+    Network::_internal::Transport transport{Network::_detail::TransportImpl::CreateFromXioHandle(
+        xio_create(FailingSocketIo::Get(), &socketConfig), nullptr)};
+
+    ConnectionOptions connectionOptions;
+    connectionOptions.ContainerId = "failing-write";
+    Connection connection(transport, connectionOptions, nullptr, nullptr);
+    auto session{CreateAmqpSession(connection)};
+
+    mockServer.StartListening();
+
+    {
+      MessageSenderOptions options;
+      options.SettleMode = SenderSettleMode::Settled;
+      options.MessageSource = "ingress";
+      options.Name = "sender-link";
+      MessageSender sender(session.CreateMessageSender("localhost/ingress", options));
+      EXPECT_FALSE(sender.Open());
+
+      Azure::Core::Amqp::Models::AmqpMessage message;
+      message.SetBody(
+          Azure::Core::Amqp::Models::AmqpBinaryData(std::vector<uint8_t>(16 * 1024, 'x')));
+
+      FailingSocketIo::Armed = true;
+      auto result = sender.Send(message);
+      FailingSocketIo::Armed = false;
+
+      EXPECT_EQ(1, FailingSocketIo::FailedSends.load())
+          << "Only the first transfer frame reaches the socket, because the connection ends there.";
+      EXPECT_EQ(std::get<0>(result), MessageSendStatus::Error);
+
+      try
+      {
+        sender.Close();
+      }
+      catch (std::exception const& ex)
+      {
+        GTEST_LOG_(INFO) << "Close of a sender on an ended connection reported: " << ex.what();
+      }
+    }
+
+    mockServer.StopListening();
+  }
+#endif // !defined(USE_NATIVE_BROKER)
+#endif // ENABLE_UAMQP
+
   TEST_F(TestMessageSendReceive, AuthenticatedSender)
   {
 #if !defined(USE_NATIVE_BROKER)

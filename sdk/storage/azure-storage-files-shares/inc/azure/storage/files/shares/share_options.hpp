@@ -8,8 +8,11 @@
 #include <azure/core/internal/client_options.hpp>
 #include <azure/core/internal/extendable_enumeration.hpp>
 #include <azure/core/nullable.hpp>
+#include <azure/core/url.hpp>
 #include <azure/storage/common/access_conditions.hpp>
+#include <azure/storage/common/internal/concurrent_transfer.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -269,6 +272,44 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     StorageChecksumAlgorithm Algorithm = StorageChecksumAlgorithm::None;
   };
 
+  namespace _detail {
+    Azure::Nullable<std::string> GetFileIdFromUrl(const Azure::Core::Url& url);
+    void AssertPathAddressed(const Azure::Nullable<std::string>& fileId, const char* operationName);
+
+    struct ShareClientConfiguration
+    {
+      /**
+       * If set to true, trailing dot (.) will be allowed to suffix directory and file names.
+       * If false, the trailing dot will be trimmed.
+       * Supported by x-ms-version 2022-11-02 and above.
+       */
+      Nullable<bool> AllowTrailingDot;
+
+      /**
+       * If set to true, trailing dot (.) will be allowed to source file names.
+       * If false, the trailing dot will be trimmed.
+       * Supported by x-ms-version 2022-11-02 and above.
+       */
+      Nullable<bool> AllowSourceTrailingDot;
+
+      /**
+       * Share Token Intent. For use with token authentication. Used to indicate the intent of the
+       * request. This is currently required when using token authentication.
+       */
+      Nullable<Models::ShareTokenIntent> ShareTokenIntent;
+
+      /**
+       * @brief Upload TransferValidationOptions
+       */
+      Azure::Nullable<TransferValidationOptions> UploadValidationOptions;
+
+      /**
+       * @brief Download TransferValidationOptions
+       */
+      Azure::Nullable<TransferValidationOptions> DownloadValidationOptions;
+    };
+  } // namespace _detail
+
   /**
    * @brief Client options used to initialize share clients.
    */
@@ -454,6 +495,18 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
      * throughput is 60 MiB/sec and maximum is 5,125 MiB/sec.
      */
     Nullable<std::int64_t> ProvisionedMaxBandwidthMibps;
+
+    /**
+     * Optional. Version 2026-06-06 and newer. Specifies whether change feed is enabled on the
+     * share.
+     */
+    Nullable<bool> EnableChangeFeed;
+
+    /**
+     * Optional. Version 2026-06-06 and newer. Specifies the number of days that change feed
+     * records are retained. Valid values are between 1 and 365. The default is 7 days.
+     */
+    Nullable<std::int32_t> ChangeFeedRetentionInDays;
   };
 
   /**
@@ -544,6 +597,19 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
      * bandwidth is 60 MiB/sec and max is 5,120 MiB/sec.
      */
     Nullable<std::int64_t> ProvisionedMaxBandwidthMibps;
+
+    /**
+     * Optional. Version 2026-06-06 and newer. Specifies whether change feed is enabled on the
+     * share.
+     */
+    Nullable<bool> EnableChangeFeed;
+
+    /**
+     * Optional. Version 2026-06-06 and newer. Specifies the number of days that change feed
+     * records are retained. Valid values are between 1 and 365. Once change feed is enabled, this
+     * value can be updated independently.
+     */
+    Nullable<std::int32_t> ChangeFeedRetentionInDays;
   };
 
   /**
@@ -1119,6 +1185,17 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
   };
 
   /**
+   * @brief Optional parameters for #Azure::Storage::Files::Shares::ShareFileClient::GetFileLinks.
+   */
+  struct GetFileLinksOptions final
+  {
+    /**
+     * The operation will only succeed if the access condition is met.
+     */
+    LeaseAccessConditions AccessConditions;
+  };
+
+  /**
    * @brief Optional parameters for #Azure::Storage::Files::Shares::ShareFileClient::SetProperties.
    */
   struct SetFilePropertiesOptions final
@@ -1272,6 +1349,21 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
      * operation will result in a failure with 409 (Conflict) response.
      */
     Azure::Nullable<bool> IncludeRenames;
+
+    /**
+     * A string value that identifies the portion of the list to be returned with the next
+     * list operation. The operation returns a marker value within the response body if the list
+     * returned was not complete. The marker value may then be used in a subsequent call to request
+     * the next set of list items. The marker value is opaque to the client.
+     */
+    Azure::Nullable<std::string> ContinuationToken;
+
+    /**
+     * Specifies the maximum number of entries to return. If the request does not specify
+     * PageSizeHint, or specifies a value greater than 10,000, the server will return up to 10,000
+     * items.
+     */
+    Azure::Nullable<int32_t> PageSizeHint;
   };
 
   /**
@@ -1353,7 +1445,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       /**
        * The maximum number of threads that may be used in a parallel transfer.
        */
-      int32_t Concurrency = 5;
+      int32_t Concurrency = (std::min)(96, (std::max)(8, _internal::GetHardwareConcurrency()));
     } TransferOptions;
   };
 
@@ -1422,7 +1514,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       /**
        * The maximum number of threads that may be used in a parallel transfer.
        */
-      int32_t Concurrency = 5;
+      int32_t Concurrency = (std::min)(96, (std::max)(8, _internal::GetHardwareConcurrency()));
     } TransferOptions;
   };
 

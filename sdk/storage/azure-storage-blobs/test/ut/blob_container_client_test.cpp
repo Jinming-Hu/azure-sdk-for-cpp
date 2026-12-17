@@ -103,6 +103,7 @@ namespace Azure { namespace Storage { namespace Test {
       Blobs::Models::ListBlobsIncludeFlags include)
   {
     Blobs::ListBlobsOptions options;
+    options.ResponseFormat = Blobs::StorageResponseFormat::Xml;
     options.Prefix = blobName;
     options.Include = include;
     for (auto page = containerClient.ListBlobs(options); page.HasPage(); page.MoveToNextPage())
@@ -238,73 +239,92 @@ namespace Azure { namespace Storage { namespace Test {
       p1p2Blobs.insert(blobName);
     }
 
-    Azure::Storage::Blobs::ListBlobsOptions options;
-    options.PageSizeHint = 3;
-    std::set<std::string> listBlobs;
-    int numPages = 0;
-    for (auto pageResult = containerClient.ListBlobs(options); pageResult.HasPage();
-         pageResult.MoveToNextPage())
+    for (const auto format :
+         {Blobs::StorageResponseFormat::Auto, Blobs::StorageResponseFormat::Xml})
     {
-      ++numPages;
-      EXPECT_FALSE(pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderRequestId).empty());
-      EXPECT_FALSE(pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderDate).empty());
-      EXPECT_FALSE(
-          pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderXMsVersion).empty());
-      EXPECT_FALSE(pageResult.ServiceEndpoint.empty());
-      EXPECT_EQ(pageResult.BlobContainerName, m_containerName);
-      for (const auto& blob : pageResult.Blobs)
-      {
-        EXPECT_FALSE(blob.Name.empty());
-        EXPECT_TRUE(IsValidTime(blob.Details.CreatedOn));
-        EXPECT_TRUE(IsValidTime(blob.Details.LastModified));
-        EXPECT_TRUE(blob.Details.ETag.HasValue());
-        EXPECT_FALSE(blob.BlobType.ToString().empty());
-        if (blob.BlobType == Blobs::Models::BlobType::BlockBlob)
-        {
-          EXPECT_TRUE(blob.Details.AccessTier.HasValue());
-          EXPECT_TRUE(blob.Details.IsAccessTierInferred.HasValue());
-        }
-        if (blob.Details.AccessTier.HasValue())
-        {
-          EXPECT_FALSE(blob.Details.AccessTier.Value().ToString().empty());
-        }
-        if (blob.BlobType == Blobs::Models::BlobType::AppendBlob)
-        {
-          if (blob.Details.IsSealed.HasValue())
-          {
-            EXPECT_FALSE(blob.Details.IsSealed.Value());
-          }
-        }
-        else
-        {
-          EXPECT_FALSE(blob.Details.IsSealed.HasValue());
-        }
-        if (blob.BlobType == Blobs::Models::BlobType::PageBlob)
-        {
-          EXPECT_TRUE(blob.Details.SequenceNumber.HasValue());
-        }
-        else
-        {
-          EXPECT_FALSE(blob.Details.SequenceNumber.HasValue());
-        }
-        listBlobs.insert(blob.Name);
-      }
-    }
-    EXPECT_GT(numPages, 2);
-    EXPECT_TRUE(
-        std::includes(listBlobs.begin(), listBlobs.end(), p1p2Blobs.begin(), p1p2Blobs.end()));
 
-    options.Prefix = prefix1;
-    listBlobs.clear();
-    for (auto pageResult = containerClient.ListBlobs(options); pageResult.HasPage();
-         pageResult.MoveToNextPage())
-    {
-      for (const auto& blob : pageResult.Blobs)
+      Azure::Storage::Blobs::ListBlobsOptions options;
+      options.ResponseFormat = format;
+      options.PageSizeHint = 3;
+      std::set<std::string> listBlobs;
+      int numPages = 0;
+      for (auto pageResult = containerClient.ListBlobs(options); pageResult.HasPage();
+           pageResult.MoveToNextPage())
       {
-        listBlobs.insert(blob.Name);
+        ++numPages;
+        EXPECT_FALSE(
+            pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderRequestId).empty());
+        EXPECT_FALSE(pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderDate).empty());
+        EXPECT_FALSE(
+            pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderXMsVersion).empty());
+        const auto& contentType
+            = pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderContentType);
+        if (format == Blobs::StorageResponseFormat::Xml)
+        {
+          EXPECT_NE(contentType.find(_internal::ContentTypeXml), std::string::npos);
+          EXPECT_FALSE(pageResult.ServiceEndpoint.empty());
+          EXPECT_EQ(pageResult.BlobContainerName, m_containerName);
+        }
+        else
+        {
+          EXPECT_NE(contentType.find(_internal::ContentTypeApacheArrowStream), std::string::npos);
+        }
+        for (const auto& blob : pageResult.Blobs)
+        {
+          EXPECT_FALSE(blob.Name.empty());
+          EXPECT_TRUE(IsValidTime(blob.Details.CreatedOn));
+          EXPECT_TRUE(IsValidTime(blob.Details.LastModified));
+          EXPECT_TRUE(blob.Details.ETag.HasValue());
+          EXPECT_FALSE(blob.BlobType.ToString().empty());
+          if (blob.BlobType == Blobs::Models::BlobType::BlockBlob)
+          {
+            EXPECT_TRUE(blob.Details.AccessTier.HasValue());
+            EXPECT_TRUE(blob.Details.IsAccessTierInferred.HasValue());
+          }
+          if (blob.Details.AccessTier.HasValue())
+          {
+            EXPECT_FALSE(blob.Details.AccessTier.Value().ToString().empty());
+          }
+          if (blob.BlobType == Blobs::Models::BlobType::AppendBlob)
+          {
+            if (blob.Details.IsSealed.HasValue())
+            {
+              EXPECT_FALSE(blob.Details.IsSealed.Value());
+            }
+          }
+          else
+          {
+            EXPECT_FALSE(blob.Details.IsSealed.HasValue());
+          }
+          if (blob.BlobType == Blobs::Models::BlobType::PageBlob)
+          {
+            EXPECT_TRUE(blob.Details.SequenceNumber.HasValue());
+          }
+          else
+          {
+            EXPECT_FALSE(blob.Details.SequenceNumber.HasValue());
+          }
+          listBlobs.insert(blob.Name);
+        }
       }
+      EXPECT_GT(numPages, 2);
+      EXPECT_TRUE(
+          std::includes(listBlobs.begin(), listBlobs.end(), p1p2Blobs.begin(), p1p2Blobs.end()));
+
+      options.Prefix = prefix1;
+      listBlobs.clear();
+      for (auto pageResult = containerClient.ListBlobs(options); pageResult.HasPage();
+           pageResult.MoveToNextPage())
+      {
+        EXPECT_EQ(pageResult.Prefix, prefix1);
+        for (const auto& blob : pageResult.Blobs)
+        {
+          listBlobs.insert(blob.Name);
+        }
+      }
+      EXPECT_TRUE(
+          std::includes(listBlobs.begin(), listBlobs.end(), p1Blobs.begin(), p1Blobs.end()));
     }
-    EXPECT_TRUE(std::includes(listBlobs.begin(), listBlobs.end(), p1Blobs.begin(), p1Blobs.end()));
   }
 
   TEST_F(BlobContainerClientTest, ListBlobsFlat_WithStartFrom)
@@ -332,6 +352,7 @@ namespace Azure { namespace Storage { namespace Test {
     }
 
     Azure::Storage::Blobs::ListBlobsOptions options;
+    options.ResponseFormat = Blobs::StorageResponseFormat::Xml;
     options.PageSizeHint = 3;
     options.StartFrom = startFrom;
     std::set<std::string> listBlobs;
@@ -369,6 +390,62 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(listBlobs, startFromBlobs);
   }
 
+  TEST_F(BlobContainerClientTest, ListBlobsFlat_WithEndBefore)
+  {
+    auto containerClient = *m_blobContainerClient;
+    const std::string baseName = RandomString();
+
+    std::set<std::string> allBlobs;
+    std::string endBefore;
+
+    for (int i = 0; i < 10; ++i)
+    {
+      std::string blobName = baseName + std::to_string(i);
+      if (i == 8)
+      {
+        endBefore = blobName;
+      }
+      auto blobClient = containerClient.GetBlockBlobClient(blobName);
+      auto emptyContent = Azure::Core::IO::MemoryBodyStream(nullptr, 0);
+      blobClient.Upload(emptyContent);
+      allBlobs.insert(blobName);
+    }
+
+    std::set<std::string> expectedBlobs;
+    for (const auto& name : allBlobs)
+    {
+      if (name < endBefore)
+      {
+        expectedBlobs.insert(name);
+      }
+    }
+
+    Azure::Storage::Blobs::ListBlobsOptions options;
+    options.ResponseFormat = Blobs::StorageResponseFormat::Arrow;
+    options.PageSizeHint = 3;
+    options.Prefix = baseName;
+    options.EndBefore = endBefore;
+    std::set<std::string> listBlobs;
+    int numPages = 0;
+    for (auto pageResult = containerClient.ListBlobs(options); pageResult.HasPage();
+         pageResult.MoveToNextPage())
+    {
+      ++numPages;
+      EXPECT_FALSE(pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderRequestId).empty());
+      EXPECT_FALSE(pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderDate).empty());
+      EXPECT_FALSE(
+          pageResult.RawResponse->GetHeaders().at(_internal::HttpHeaderXMsVersion).empty());
+      for (const auto& blob : pageResult.Blobs)
+      {
+        EXPECT_FALSE(blob.Name.empty());
+        EXPECT_LT(blob.Name, endBefore);
+        listBlobs.insert(blob.Name);
+      }
+    }
+    EXPECT_GT(numPages, 2);
+    EXPECT_EQ(listBlobs, expectedBlobs);
+  }
+
   TEST_F(BlobContainerClientTest, ListBlobsByHierarchy)
   {
     auto containerClient = *m_blobContainerClient;
@@ -391,6 +468,7 @@ namespace Azure { namespace Storage { namespace Test {
     }
 
     Azure::Storage::Blobs::ListBlobsOptions options;
+    options.ResponseFormat = Blobs::StorageResponseFormat::Xml;
     options.Prefix = prefix;
     std::set<std::string> items;
     for (auto pageResult = containerClient.ListBlobsByHierarchy(delimiter, options);
@@ -463,6 +541,7 @@ namespace Azure { namespace Storage { namespace Test {
     }
 
     Azure::Storage::Blobs::ListBlobsOptions options;
+    options.ResponseFormat = Blobs::StorageResponseFormat::Xml;
     options.Prefix = prefix;
     options.StartFrom = startFrom;
     std::set<std::string> items;
@@ -524,6 +603,7 @@ namespace Azure { namespace Storage { namespace Test {
     blobClient.AppendBlock(contentStream);
 
     Azure::Storage::Blobs::ListBlobsOptions options;
+    options.ResponseFormat = Blobs::StorageResponseFormat::Xml;
     options.Prefix = blobName;
     options.Include = Blobs::Models::ListBlobsIncludeFlags::Snapshots
         | Blobs::Models::ListBlobsIncludeFlags::Versions
@@ -645,7 +725,7 @@ namespace Azure { namespace Storage { namespace Test {
     containerClient.DeleteIfExists();
   }
 
-  TEST_F(BlobContainerClientTest, AclAndAccountInfoOAuth_PLAYBACKONLY_)
+  TEST_F(BlobContainerClientTest, AclAndAccountInfoOAuth)
   {
     auto credential = GetTestCredential();
     auto clientOptions = InitStorageClientOptions<Blobs::BlobClientOptions>();
@@ -1121,7 +1201,7 @@ namespace Azure { namespace Storage { namespace Test {
     }
   }
 
-  TEST_F(BlobContainerClientTest, Tags)
+  TEST_F(BlobContainerClientTest, GetSetTags)
   {
     auto containerClient = *m_blobContainerClient;
 
@@ -1164,16 +1244,32 @@ namespace Azure { namespace Storage { namespace Test {
 
     auto blobItem = GetBlobItem(blobName, Blobs::Models::ListBlobsIncludeFlags::Tags);
     EXPECT_EQ(blobItem.Details.Tags, tags);
+  }
 
+  TEST_F(BlobContainerClientTest, ListBlobsByTags_PLAYBACKONLY_)
+  {
+    auto containerClient = *m_blobContainerClient;
+
+    std::map<std::string, std::string> tags;
+    std::string c1 = "k" + RandomString() + "1";
+    std::string v1 = RandomString() + "2";
+    std::string c2 = "k" + RandomString() + "3";
+    std::string v2 = RandomString() + "4";
+    std::string c3 = "k" + RandomString() + "5";
+    std::string v3 = RandomString() + "6";
+    tags[c1] = v1;
+    tags[c2] = v2;
+    tags[c3] = v3;
+
+    std::string blobName = "blob" + RandomString();
     std::vector<std::string> blobNames;
-    blobNames.push_back(blobName);
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
     {
-      const auto blobName1 = blobName + std::to_string(i);
-      blobNames.push_back(blobName1);
-      auto blobClient1 = containerClient.GetAppendBlobClient(blobName1);
-      blobClient1.Create();
-      blobClient1.SetTags(tags);
+      const auto currentBlobName = i == 0 ? blobName : blobName + std::to_string(i - 1);
+      blobNames.push_back(currentBlobName);
+      auto blobClient = containerClient.GetAppendBlobClient(currentBlobName);
+      blobClient.Create();
+      blobClient.SetTags(tags);
     }
 
     std::string whereExpression
@@ -1182,7 +1278,9 @@ namespace Azure { namespace Storage { namespace Test {
     std::vector<std::string> findResults2;
     int numPages1 = 0;
     int numPages2 = 0;
-    for (int i = 0; i < 30; ++i)
+    // Blob index tag updates are eventually consistent and are not immediately visible to
+    // FindBlobsByTags queries. Allow up to one minute for the index to catch up.
+    for (int i = 0; i < 60; ++i)
     {
       numPages1 = 0;
       numPages2 = 0;
@@ -1597,6 +1695,7 @@ namespace Azure { namespace Storage { namespace Test {
       EXPECT_EQ(blobUrl, containerClient.GetUrl() + "/" + _internal::UrlEncodePath(blobName));
       Blobs::Models::BlobItem blobItem;
       Blobs::ListBlobsOptions options;
+      options.ResponseFormat = Blobs::StorageResponseFormat::Xml;
       options.Prefix = "aaaaa";
       for (auto page = containerClient.ListBlobs(options); page.HasPage(); page.MoveToNextPage())
       {
@@ -1610,7 +1709,9 @@ namespace Azure { namespace Storage { namespace Test {
       }
       EXPECT_EQ(blobItem.Name, blobName);
       bool found = false;
-      for (auto page = containerClient.ListBlobsByHierarchy("/"); page.HasPage();
+      Blobs::ListBlobsOptions hierarchyOptions;
+      hierarchyOptions.ResponseFormat = Blobs::StorageResponseFormat::Xml;
+      for (auto page = containerClient.ListBlobsByHierarchy("/", hierarchyOptions); page.HasPage();
            page.MoveToNextPage())
       {
         for (auto& p : page.BlobPrefixes)

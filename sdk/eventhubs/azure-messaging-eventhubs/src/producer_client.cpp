@@ -10,17 +10,56 @@
 #include "private/retry_operation.hpp"
 
 #include <azure/core/amqp.hpp>
+#include <azure/core/amqp/internal/claims_based_security.hpp>
 #include <azure/core/amqp/internal/message_sender.hpp>
 #include <azure/core/diagnostics/logger.hpp>
 #include <azure/core/internal/diagnostics/log.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <random>
+#include <stdexcept>
+#include <vector>
 
 using namespace Azure::Core::Diagnostics::_internal;
 using namespace Azure::Core::Diagnostics;
 namespace {
 const std::string DefaultAuthScope = "https://eventhubs.azure.net/.default";
+
+// Spreads producers that failed together. Not a backoff, so the window is small and starts at
+// zero, and a producer that failed on its own pays almost nothing.
+constexpr std::chrono::milliseconds CbsRetryJitterWindow{100};
+
+std::chrono::milliseconds NextCbsRetryJitter()
+{
+  // Seeded per thread, and not from std::rand: on the Microsoft CRT every thread starts that
+  // generator from the same seed, so all producers would draw the same value and retry together.
+  static thread_local std::mt19937 engine{std::random_device{}()};
+  std::uniform_int_distribution<std::chrono::milliseconds::rep> distribution{
+      0, CbsRetryJitterWindow.count()};
+  return std::chrono::milliseconds{distribution(engine)};
 }
+} // namespace
 
 namespace Azure { namespace Messaging { namespace EventHubs {
+
+  ProducerClient::ProducerClient(
+      std::string const& connectionString,
+      std::string const& eventHub,
+      Azure::Messaging::EventHubs::ProducerClientOptions options)
+      : m_connectionString{connectionString}, m_eventHub{eventHub}, m_producerClientOptions(options)
+  {
+    auto details
+        = _detail::EventHubsUtilities::CreateConnectionStringDetails(connectionString, eventHub);
+    m_credential = std::move(details.Credential);
+    m_eventHub = std::move(details.EventHub);
+    m_fullyQualifiedNamespace = std::move(details.FullyQualifiedNamespace);
+    m_targetPort = details.Port;
+    m_targetUrl = details.ServiceScheme + m_fullyQualifiedNamespace + ":"
+        + std::to_string(m_targetPort) + "/" + m_eventHub;
+  }
 
   ProducerClient::ProducerClient(
       std::string const& fullyQualifiedNamespace,
@@ -49,49 +88,79 @@ namespace Azure { namespace Messaging { namespace EventHubs {
   void ProducerClient::Close(Azure::Core::Context const& context)
   {
     Log::Stream(Logger::Level::Verbose) << "Close producer client.";
+    // Do not close the properties client here directly. It rides the gateway connection
+    // for the empty partition id, so the loop below reaches it through
+    // InvalidateSender(""). Closing it first threw when the gateway link was already
+    // dead from an idle detach, and left every other partition stack open.
+    std::vector<std::string> partitionIds;
     {
-      std::unique_lock<std::mutex> lock(m_propertiesClientLock);
-      if (m_propertiesClient)
+      std::lock_guard<std::mutex> lock(m_sendersLock);
+      for (auto const& sender : m_senders)
       {
-        m_propertiesClient->Close(context);
-        m_propertiesClient.reset();
+        partitionIds.push_back(sender.first);
       }
     }
-    Log::Stream(Logger::Level::Verbose) << "Closing message senders.";
-    for (auto& sender : m_senders)
     {
-      sender.second.Close(context);
+      std::lock_guard<std::recursive_mutex> lock(m_sessionsLock);
+      for (auto const& session : m_sessions)
+      {
+        partitionIds.push_back(session.first);
+      }
+      for (auto const& connection : m_connections)
+      {
+        partitionIds.push_back(connection.first);
+      }
     }
-    m_senders.clear();
-
-#if ENABLE_RUST_AMQP
-    Log::Stream(Logger::Level::Verbose) << "Closing sessions.";
-    for (auto& session : m_sessions)
+    std::sort(partitionIds.begin(), partitionIds.end());
+    partitionIds.erase(std::unique(partitionIds.begin(), partitionIds.end()), partitionIds.end());
+    for (auto const& partitionId : partitionIds)
     {
-      session.second.End(context);
+      InvalidateSender(partitionId, {}, context);
     }
-    Log::Stream(Logger::Level::Verbose) << "Closing connections.";
-    for (auto& connection : m_connections)
-    {
-      connection.second.Close(context);
-    }
-#endif
-    // Remove all the sessions and connections after they've been closed.
-    m_sessions.clear();
-    m_connections.clear();
   }
 
   EventDataBatch ProducerClient::CreateBatch(
       EventDataBatchOptions const& options,
       Core::Context const& context)
   {
-    EnsureSender(options.PartitionId, context);
+    EstablishSenderWithRetry(options.PartitionId, context);
 
-    auto messageSender = GetSender(options.PartitionId);
     EventDataBatchOptions optionsToUse{options};
     if (!options.MaxBytes.HasValue())
     {
-      optionsToUse.MaxBytes = messageSender.GetMaxMessageSize();
+      // The sender stores the size when its link attaches, so this read no longer touches the link.
+      // The recovery below stays for a sender that never attached and so has nothing stored.
+      auto readMaxMessageSize = [&](std::uint64_t& observedGeneration) -> std::uint64_t {
+        auto& guard = GetPartitionGuard(options.PartitionId);
+        std::shared_lock<std::shared_timed_mutex> stackLock(guard.stackLock);
+        observedGeneration = guard.generation.load();
+        return GetSender(options.PartitionId).GetMaxMessageSize();
+      };
+
+      std::uint64_t observedGeneration = 0;
+      try
+      {
+        optionsToUse.MaxBytes = readMaxMessageSize(observedGeneration);
+      }
+      catch (Azure::Core::OperationCancelledException const&)
+      {
+        throw;
+      }
+      catch (std::exception const& ex)
+      {
+        if (context.IsCancelled())
+        {
+          throw;
+        }
+        Log::Stream(Logger::Level::Warning)
+            << "Could not read the maximum message size from the cached sender for partition '"
+            << (options.PartitionId.empty() ? std::string("<gateway>") : options.PartitionId)
+            << "'. Discard the stack and build it again: " << ex.what() << std::endl;
+        InvalidateSender(options.PartitionId, observedGeneration, context);
+        EstablishSenderWithRetry(options.PartitionId, context);
+        std::uint64_t rebuiltGeneration = 0;
+        optionsToUse.MaxBytes = readMaxMessageSize(rebuiltGeneration);
+      }
     }
 
     return _detail::EventDataBatchFactory::CreateEventDataBatch(optionsToUse);
@@ -107,26 +176,58 @@ namespace Azure { namespace Messaging { namespace EventHubs {
     // are exhausted, but if the lambda ever returns false directly the batch must not be
     // silently dropped. See issue #7130.
     auto const& partitionId = eventDataBatch.GetPartitionId();
-    if (!retryOp.Execute([&]() -> bool {
-          auto result = GetSender(partitionId).Send(message, context);
+    if (!retryOp.Execute(
+            [&]() -> bool {
+              EnsureSenderOrInvalidate(partitionId, context);
+              std::uint64_t observedGeneration = 0;
+              auto& guard = GetPartitionGuard(partitionId);
+              try
+              {
+                // Keeps a teardown off the sender copy; sends still run together.
+                std::shared_lock<std::shared_timed_mutex> stackLock(guard.stackLock);
+                auto sender = GetSender(partitionId);
+                observedGeneration = guard.generation.load();
+                auto result = sender.Send(message, context);
 #if ENABLE_UAMQP
-          auto sendStatus = std::get<0>(result);
-          if (sendStatus == Azure::Core::Amqp::_internal::MessageSendStatus::Ok)
-          {
-            return true;
-          }
-          // Throw an exception about the error we just received.
-          throw Azure::Messaging::EventHubs::_detail::EventHubsExceptionFactory::
-              CreateEventHubsException(std::get<1>(result));
+                auto sendStatus = std::get<0>(result);
+                if (sendStatus == Azure::Core::Amqp::_internal::MessageSendStatus::Ok)
+                {
+                  return true;
+                }
+                // Throw an exception about the error we just received.
+                throw Azure::Messaging::EventHubs::_detail::EventHubsExceptionFactory::
+                    CreateEventHubsException(std::get<1>(result));
 #elif ENABLE_RUST_AMQP
-          if (result)
-          {
-            throw Azure::Messaging::EventHubs::_detail::EventHubsExceptionFactory::
-                CreateEventHubsException(result);
-          }
-          return true;
+                if (result)
+                {
+                  throw Azure::Messaging::EventHubs::_detail::EventHubsExceptionFactory::
+                      CreateEventHubsException(result);
+                }
+                return true;
 #endif
-        }))
+              }
+              catch (Azure::Core::OperationCancelledException const&)
+              {
+                throw;
+              }
+              catch (Azure::Messaging::EventHubs::EventHubsException const& ex)
+              {
+                if (!context.IsCancelled() && _detail::ShouldInvalidateSender(ex))
+                {
+                  InvalidateSender(partitionId, observedGeneration, context);
+                }
+                throw;
+              }
+              catch (std::exception const&)
+              {
+                if (!context.IsCancelled())
+                {
+                  InvalidateSender(partitionId, observedGeneration, context);
+                }
+                throw;
+              }
+            },
+            context))
     {
       std::string failureDetail = "ProducerClient::Send failed after exhausting "
           + std::to_string(m_producerClientOptions.RetryOptions.MaxRetries)
@@ -254,12 +355,264 @@ namespace Azure { namespace Messaging { namespace EventHubs {
             CreateEventHubsException(openResult);
       }
       m_senders.emplace(partitionId, std::move(sender));
+      GetPartitionGuard(partitionId).generation.fetch_add(1);
     }
   }
+  void ProducerClient::DiscardDetachedSender(
+      std::string const& partitionId,
+      Azure::Core::Context const& context)
+  {
+#if ENABLE_UAMQP
+    // Read the generation before taking m_sendersLock. InvalidateSender takes the partition guard
+    // first and the sender map second, so acquiring them the other way round here would invert
+    // that order.
+    auto const observedGeneration = GetPartitionGuard(partitionId).generation.load();
+
+    {
+      std::unique_lock<std::mutex> lock(m_sendersLock);
+      auto sender = m_senders.find(partitionId);
+      if (sender == m_senders.end() || !sender->second.IsLinkDetached())
+      {
+        return;
+      }
+    }
+
+    Log::Stream(Logger::Level::Informational)
+        << "The peer detached the link for partition '"
+        << (partitionId.empty() ? std::string("<gateway>") : partitionId)
+        << "'. Discard the cached stack before using it." << std::endl;
+    InvalidateSender(partitionId, observedGeneration, context);
+#else
+    // The Rust backend reports a detached link through its own send path, so there is nothing
+    // to test here.
+    (void)partitionId;
+    (void)context;
+#endif
+  }
+
+  void ProducerClient::EnsureSenderOrInvalidate(
+      std::string const& partitionId,
+      Azure::Core::Context const& context)
+  {
+    // Holding a sender in the map is not the same as holding a usable one. Test for that here, so
+    // the next call to the sender is not what discovers it.
+    DiscardDetachedSender(partitionId, context);
+
+    // A capture after the throw could remove a stack another thread rebuilt.
+    auto const observedGeneration = GetPartitionGuard(partitionId).generation.load();
+    try
+    {
+      EnsureSender(partitionId, context);
+    }
+    catch (Azure::Core::OperationCancelledException const&)
+    {
+      throw;
+    }
+    catch (std::exception const&)
+    {
+      // No exemption for AuthenticationException: on uAMQP it can mean a dead $cbs link (#7330).
+      if (!context.IsCancelled())
+      {
+        InvalidateSender(partitionId, observedGeneration, context);
+      }
+      throw;
+    }
+  }
+
+  // Establishing the stack resolves the host, opens the socket, negotiates TLS and runs the CBS
+  // handshake, so it is the step most exposed to a transient transport failure. `Send` runs under
+  // `RetryOperation`; the batch path did not, so a burst after an idle period lost every event
+  // whose stack failed to build.
+  //
+  // Retry once, only for CbsOpenResult::Error - see CbsOpenFailedException. The bound is one
+  // attempt because uAMQP logs the transport reason but returns no value carrying it, so `Error`
+  // cannot separate a transient failure from a permanent one; do not make this a loop.
+  // `EnsureSenderOrInvalidate` invalidates before it rethrows, so the retry builds a new
+  // connection rather than reusing a socket a failed open may have left non-closed.
+  //
+  // The retry waits a short random interval first, so producers that failed together do not go
+  // back into the same failure on the same instant.
+  void ProducerClient::EstablishSenderWithRetry(
+      std::string const& partitionId,
+      Azure::Core::Context const& context)
+  {
+    try
+    {
+      EnsureSenderOrInvalidate(partitionId, context);
+    }
+    catch (Azure::Core::Amqp::_detail::CbsOpenFailedException const& cbsFailure)
+    {
+      // Anything that is not a retryable CBS open failure is never caught here, so it propagates
+      // untouched.
+      if (cbsFailure.Result != Azure::Core::Amqp::_detail::CbsOpenResult::Error
+          || context.IsCancelled())
+      {
+        throw;
+      }
+
+      auto const retryAfter = NextCbsRetryJitter();
+      Log::Stream(Logger::Level::Warning)
+          << "Could not establish the message sender for partition '"
+          << (partitionId.empty() ? std::string("<gateway>") : partitionId)
+          << "'. Building the stack again for one final attempt in " << retryAfter.count()
+          << " ms: " << cbsFailure.what() << std::endl;
+
+      _detail::RetryOperation::WaitForRetryDelay(retryAfter, context);
+      EnsureSenderOrInvalidate(partitionId, context);
+    }
+  }
+
   Azure::Core::Amqp::_internal::MessageSender ProducerClient::GetSender(
       std::string const& partitionId)
   {
-    return m_senders.at(partitionId);
+    std::unique_lock<std::mutex> lock(m_sendersLock);
+    auto sender = m_senders.find(partitionId);
+    if (sender == m_senders.end())
+    {
+      // A teardown on another thread removed this stack between the call that cached the
+      // sender and this lookup. std::map::at would throw std::out_of_range here, and
+      // RetryOperation::Execute does not catch that type, so the error would reach the
+      // caller unspent. Throw a transient EventHubsException instead, so the next
+      // attempt builds the stack again.
+      EventHubsException missingSender{
+          "The cached message sender for partition '" + partitionId
+          + "' was removed by a teardown on another thread."};
+      missingSender.IsTransient = true;
+      throw missingSender;
+    }
+    return sender->second;
+  }
+
+  ProducerClient::PartitionGuard& ProducerClient::GetPartitionGuard(std::string const& partitionId)
+  {
+    std::lock_guard<std::mutex> lock(m_partitionGuardsLock);
+    return m_partitionGuards[partitionId];
+  }
+
+  void ProducerClient::InvalidateSender(
+      std::string const& partitionId,
+      Azure::Nullable<std::uint64_t> observedGeneration,
+      Azure::Core::Context const& context)
+  {
+    std::unique_ptr<Azure::Core::Amqp::_internal::MessageSender> sender;
+    std::unique_ptr<Azure::Core::Amqp::_internal::Session> session;
+    std::unique_ptr<Azure::Core::Amqp::_internal::Connection> connection;
+
+    {
+      auto& guard = GetPartitionGuard(partitionId);
+      std::unique_lock<std::shared_timed_mutex> stackLock(guard.stackLock);
+      if (observedGeneration.HasValue() && guard.generation.load() != observedGeneration.Value())
+      {
+        Log::Stream(Logger::Level::Informational)
+            << "Skip the teardown for partition '"
+            << (partitionId.empty() ? std::string("<gateway>") : partitionId)
+            << "': the cached stack changed." << std::endl;
+        return;
+      }
+
+      Log::Stream(Logger::Level::Informational)
+          << "Discard the sender stack for partition '"
+          << (partitionId.empty() ? std::string("<gateway>") : partitionId) << "'." << std::endl;
+
+      std::lock_guard<std::mutex> sendersLock(m_sendersLock);
+      std::lock_guard<std::recursive_mutex> sessionsLock(m_sessionsLock);
+      // Test again under the map lock. EnsureSender bumps the generation under that
+      // lock, not under stackLock, so a rebuild can finish between the check above and
+      // here and cache a fresh stack. This second check catches that window and keeps
+      // the fresh stack instead of tearing it down.
+      if (observedGeneration.HasValue() && guard.generation.load() != observedGeneration.Value())
+      {
+        Log::Stream(Logger::Level::Informational)
+            << "Skip the teardown for partition '"
+            << (partitionId.empty() ? std::string("<gateway>") : partitionId)
+            << "': another thread cached a new stack." << std::endl;
+        return;
+      }
+      auto senderIterator = m_senders.find(partitionId);
+      if (senderIterator != m_senders.end())
+      {
+        sender.reset(
+            new Azure::Core::Amqp::_internal::MessageSender(std::move(senderIterator->second)));
+        m_senders.erase(senderIterator);
+      }
+      auto sessionIterator = m_sessions.find(partitionId);
+      if (sessionIterator != m_sessions.end())
+      {
+        session.reset(
+            new Azure::Core::Amqp::_internal::Session(std::move(sessionIterator->second)));
+        m_sessions.erase(sessionIterator);
+      }
+      auto connectionIterator = m_connections.find(partitionId);
+      if (connectionIterator != m_connections.end())
+      {
+        connection.reset(
+            new Azure::Core::Amqp::_internal::Connection(std::move(connectionIterator->second)));
+        m_connections.erase(connectionIterator);
+      }
+      if (sender || session || connection)
+      {
+        guard.generation.fetch_add(1);
+      }
+    }
+
+    // The network closes run outside every lock, so no send waits on them.
+    if (sender)
+    {
+      try
+      {
+        sender->Close(context);
+      }
+      catch (std::exception const& ex)
+      {
+        Log::Stream(Logger::Level::Warning)
+            << "Exception while closing a faulted message sender: " << ex.what() << std::endl;
+      }
+    }
+#if ENABLE_RUST_AMQP
+    if (session)
+    {
+      try
+      {
+        session->End(context);
+      }
+      catch (std::exception const& ex)
+      {
+        Log::Stream(Logger::Level::Warning)
+            << "Exception while ending a faulted session: " << ex.what() << std::endl;
+      }
+    }
+    if (connection)
+    {
+      try
+      {
+        connection->Close(context);
+      }
+      catch (std::exception const& ex)
+      {
+        Log::Stream(Logger::Level::Warning)
+            << "Exception while closing a faulted connection: " << ex.what() << std::endl;
+      }
+    }
+#endif
+
+    // The properties client shares the gateway connection, so it dies with that connection.
+    if (partitionId.empty())
+    {
+      std::unique_lock<std::mutex> lock(m_propertiesClientLock);
+      if (m_propertiesClient)
+      {
+        try
+        {
+          m_propertiesClient->Close(context);
+        }
+        catch (std::exception const& ex)
+        {
+          Log::Stream(Logger::Level::Warning)
+              << "Exception while closing the properties client: " << ex.what() << std::endl;
+        }
+        m_propertiesClient.reset();
+      }
+    }
   }
 
   Azure::Core::Amqp::_internal::Session ProducerClient::CreateSession(
@@ -280,6 +633,8 @@ namespace Azure { namespace Messaging { namespace EventHubs {
       Azure::Core::Context const& context)
   {
     std::lock_guard<std::mutex> lock(m_propertiesClientLock);
+    // Hold this across both steps so a teardown cannot erase m_connections[""] here.
+    std::lock_guard<std::recursive_mutex> sessionsLock(m_sessionsLock);
     EnsureConnection({}, context);
     if (!m_propertiesClient)
     {

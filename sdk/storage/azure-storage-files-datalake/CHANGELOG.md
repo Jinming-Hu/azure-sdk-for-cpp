@@ -1,5 +1,47 @@
 # Release History
 
+## 12.18.0-beta.2 (Unreleased)
+
+### Features Added
+
+### Breaking Changes
+
+### Bugs Fixed
+
+### Other Changes
+
+## 12.18.0-beta.1 (2026-11-06)
+
+### Features Added
+
+- Added support for persisted session authentication for eligible file download requests.
+- Added `DownloadFileToOptions::LayoutAwareRouting` (`Auto`, `Disabled`, `Enabled`; default `Disabled`) for
+  managed downloads.
+- Added the `Models::DownloadHint` alias and `Models::DownloadFileDetails::DownloadHint`.
+
+### Bugs Fixed
+
+- Fixed `ListPaths()` on filesystem and directory clients to handle missing `contentLength`, `owner`, `group`, and `permissions` fields safely.
+- Fixed `ListPaths()` on filesystem and directory clients to accept both numeric FILETIME and RFC1123 creation and expiry times.
+
+### Other Changes
+
+- Changed the default initial transfer size for partitioned uploads and downloads from 256 MiB to
+  4 MiB, matching the default subsequent chunk size. Explicitly configured
+  `InitialChunkSize` and `SingleUploadThreshold` values are still respected.
+
+## 12.17.0 (2026-09-29)
+
+### Other Changes
+
+- Changes in `12.17.0-beta.1` are now generally available.
+
+## 12.17.0-beta.1 (2026-07-29)
+
+### Other Changes
+
+- Updated the default concurrency for upload and download operations. It now scales with the number of hardware threads available, clamped between 8 and 96 (previously a fixed value of 5).
+
 ## 12.16.0 (2026-06-11)
 
 ### Features Added

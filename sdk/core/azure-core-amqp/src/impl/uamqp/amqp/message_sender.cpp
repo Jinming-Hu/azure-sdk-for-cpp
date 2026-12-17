@@ -4,6 +4,7 @@
 // Enable declaration of strerror_s.
 #define __STDC_WANT_LIB_EXT1__ 1
 
+#include "../../../amqp/private/operation_timeout.hpp"
 #include "../../../models/private/error_impl.hpp"
 #include "../../../models/private/message_impl.hpp"
 #include "../../../models/private/value_impl.hpp"
@@ -19,6 +20,7 @@
 
 #include <azure_uamqp_c/message_sender.h>
 
+#include <chrono>
 #include <memory>
 
 using namespace Azure::Core::Diagnostics;
@@ -192,19 +194,59 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
 
   std::uint64_t MessageSenderImpl::GetMaxMessageSize() const
   {
+    // A closed sender has nothing to report, and that contract predates the stored value.
     if (!m_senderOpen)
     {
       throw std::runtime_error("Message sender is not open.");
     }
+
+    // The peer fixes this value in its ATTACH and never changes it, so a stored copy stays correct.
+    // Reading the link instead fails once the peer is gone, which made a getter the way callers
+    // discovered a dead link. A peer detach leaves the sender open, so this path still serves it.
+    if (m_maxMessageSizeCached.load(std::memory_order_acquire))
+    {
+      return m_maxMessageSize.load(std::memory_order_relaxed);
+    }
+
+    return CaptureMaxMessageSize();
+  }
+
+  std::uint64_t MessageSenderImpl::CaptureMaxMessageSize() const
+  {
     // Get the max message size from the link (which is the max frame size for the link
     // endpoint) and the peer (which is the max frame size for the other end of the connection).
     //
     auto linkSize{m_link->GetMaxMessageSize()};
     auto peerSize{m_link->GetPeerMaxMessageSize()};
 
-    // Return the smaller of the two values
-    return (std::min)(linkSize, peerSize);
+    // Store the smaller of the two values
+    auto const maxMessageSize{(std::min)(linkSize, peerSize)};
+    m_maxMessageSize.store(maxMessageSize, std::memory_order_relaxed);
+    m_maxMessageSizeCached.store(true, std::memory_order_release);
+    return maxMessageSize;
   }
+
+  void MessageSenderImpl::OnLinkAttached() noexcept
+  {
+    m_linkDetached.store(false, std::memory_order_release);
+
+    // uAMQP calls this from its polling thread, so an exception must not unwind into C code.
+    // Failing here is not fatal: the getter still reads the link on demand.
+    try
+    {
+      if (m_link)
+      {
+        CaptureMaxMessageSize();
+      }
+    }
+    catch (std::exception const& ex)
+    {
+      Log::Stream(Logger::Level::Warning)
+          << "Could not read the maximum message size when the link attached: " << ex.what()
+          << " It will be read on demand instead.";
+    }
+  }
+
   _internal::MessageSenderState MessageSenderStateFromLowLevel(MESSAGE_SENDER_STATE lowLevel)
   {
     switch (lowLevel)
@@ -249,6 +291,21 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         Log::Stream(Logger::Level::Verbose)
             << "Message sender state changed from " << oldState << " to " << newState << ".";
       }
+
+      // Capture the size while the link is attached, before anything observes the new state. Every
+      // transition into Open, not just the first, so a reconfigured entity stays correct.
+      if (newState == MESSAGE_SENDER_STATE_OPEN)
+      {
+        sender->OnLinkAttached();
+      }
+      else if (oldState == MESSAGE_SENDER_STATE_OPEN || oldState == MESSAGE_SENDER_STATE_CLOSING)
+      {
+        // The link was usable and is not any longer. A connection or session failure takes it down
+        // through on_session_state_changed, which never raises the detach event, so this is the
+        // only notification for that path. A DETACH performative also ends up here.
+        sender->m_linkDetached.store(true, std::memory_order_release);
+      }
+
       if (sender->m_events)
       {
         sender->m_events->OnMessageSenderStateChanged(
@@ -267,11 +324,19 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         }
         else
         {
-          sender->m_sendCompleteQueue.CompleteOperation(
-              _internal::MessageSendStatus::Error,
-              {Azure::Core::Amqp::Models::_internal::AmqpErrorCondition::InternalError,
-               "Message Sender unexpectedly entered the Error State.",
-               {}});
+          // The polling thread holds the connection lock here, so it reads the pending sends
+          // without a lock of its own. uAMQP drains every in-flight send before it reports the
+          // error state (indicate_all_messages_as_error runs before set_message_sender_state),
+          // so this map is empty today. The loop keeps the wake correct if that order changes,
+          // because sends to one partition run together.
+          for (auto const& pendingSend : sender->m_pendingSends)
+          {
+            pendingSend.second->Queue.CompleteOperation(
+                _internal::MessageSendStatus::Error,
+                {Azure::Core::Amqp::Models::_internal::AmqpErrorCondition::InternalError,
+                 "Message Sender unexpectedly entered the Error State.",
+                 {}});
+          }
         }
       }
 
@@ -306,6 +371,11 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     {
       throw std::runtime_error("Message sender is already open.");
     }
+
+    // A connection that goes to Error or End stops the poll, so nothing else ends this
+    // attach. Register under the connection lock, so the polling thread cannot deliver
+    // the failure between the open and the wait.
+    PendingOperationRegistry::Registration registration;
     {
       auto lock{m_session->GetConnection()->Lock()};
       if (m_link == nullptr)
@@ -330,18 +400,26 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         throw std::runtime_error(
             "Could not open message sender. errno=" + std::to_string(err) + ", \"" + buf + "\".");
       }
-      // Mark the connection as async so that we can use the async APIs.
-      if (m_options.EnableTrace)
-      {
-        Log::Stream(Logger::Level::Verbose) << "Opening message sender. Enable async operation.";
-      }
-      m_session->GetConnection()->EnableAsyncOperation(true);
-      // Enable async on the link as well.
-      Common::_detail::GlobalStateHolder::GlobalStateInstance()->AddPollable(m_link);
+      registration = m_session->GetConnection()->GetPendingOperations().Register(
+          [this](Models::_internal::AmqpError const& error) {
+            m_openQueue.CompleteOperation(error);
+          });
     }
+    // Mark the connection as async so that we can use the async APIs.
+    if (m_options.EnableTrace)
+    {
+      Log::Stream(Logger::Level::Verbose) << "Opening message sender. Enable async operation.";
+    }
+    m_session->GetConnection()->EnableAsyncOperation(true);
+    // Enable async on the link as well.
+    Common::_detail::GlobalStateHolder::GlobalStateInstance()->AddPollable(m_link);
+
     if (!halfOpen)
     {
-      auto result = m_openQueue.WaitForResult(context);
+      // A caller that gave no deadline must not wait forever for an attach.
+      Context const openContext{
+          _detail::ContextWithOperationDeadline(context, std::chrono::system_clock::now())};
+      auto result = m_openQueue.WaitForResult(openContext);
       if (!result || std::get<0>(*result))
       {
         if (m_options.EnableTrace)
@@ -350,18 +428,27 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         }
         m_session->GetConnection()->EnableAsyncOperation(false);
         // Clean up from changes made earlier in the open, since the open was not successful.
-        auto lock{m_session->GetConnection()->Lock()};
-        m_link->UnsubscribeFromDetachEvent();
-
         Common::_detail::GlobalStateHolder::GlobalStateInstance()->RemovePollable(
             m_link); // This will ensure that the link is cleaned up on the next poll()
-        messagesender_close(m_messageSender.get());
-        m_link.reset();
-        m_messageSender.reset();
+        {
+          auto lock{m_session->GetConnection()->Lock()};
+          m_link->UnsubscribeFromDetachEvent();
+
+          messagesender_close(m_messageSender.get());
+          m_link.reset();
+          m_messageSender.reset();
+        }
         if (!result)
         {
-          throw Azure::Core::OperationCancelledException(
-              "Message sender open operation cancelled.");
+          if (context.IsCancelled())
+          {
+            throw Azure::Core::OperationCancelledException(
+                "Message sender open operation cancelled.");
+          }
+          rv
+              = {Models::_internal::AmqpErrorCondition::TimeoutError,
+                 "Message sender open operation timed out.",
+                 {}};
         }
         else
         {
@@ -381,47 +468,74 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
   {
     if (m_senderOpen)
     {
-      if (m_options.EnableTrace)
-      {
-        Log::Stream(Logger::Level::Verbose) << "Closing message sender.";
-      }
-      Common::_detail::GlobalStateHolder::GlobalStateInstance()->RemovePollable(
-          m_link); // This will ensure that the link is cleaned up on the next poll()
-      bool shouldWaitForClose = m_currentState == _internal::MessageSenderState::Closing
-          || m_currentState == _internal::MessageSenderState::Open;
-
+      // The teardown must run on every path, because a close that fails leaves the sender
+      // unusable. CompleteClose() does the teardown. The caller gets the exception after the
+      // teardown.
+      try
       {
         if (m_options.EnableTrace)
         {
-          Log::Stream(Logger::Level::Verbose) << "Lock for Closing message sender.";
+          Log::Stream(Logger::Level::Verbose) << "Closing message sender.";
         }
+        Common::_detail::GlobalStateHolder::GlobalStateInstance()->RemovePollable(
+            m_link); // This will ensure that the link is cleaned up on the next poll()
+        // A peer that has already detached the link will never answer with a DETACH of its own,
+        // so waiting for one can only burn the deadline. The teardown below still runs.
+        bool shouldWaitForClose = (m_currentState == _internal::MessageSenderState::Closing
+                                   || m_currentState == _internal::MessageSenderState::Open)
+            && !m_linkDetached.load(std::memory_order_acquire);
 
-        auto lock{m_session->GetConnection()->Lock()};
+        {
+          if (m_options.EnableTrace)
+          {
+            Log::Stream(Logger::Level::Verbose) << "Lock for Closing message sender.";
+          }
 
-        if (messagesender_close(m_messageSender.get()))
-        {
-          throw std::runtime_error("Could not close message sender");
-        }
-      }
-      // The message sender (and it's underlying link) is in the half open state. Wait until the
-      // link has fully closed.
-      if (shouldWaitForClose)
-      {
-        if (m_options.EnableTrace)
-        {
-          Log::Stream(Logger::Level::Verbose)
-              << "Wait for sender detach to complete. Current state: " << m_currentState;
-        }
+          auto lock{m_session->GetConnection()->Lock()};
 
-        auto result = m_closeQueue.WaitForResult(context);
-        if (!result)
-        {
-          throw Azure::Core::OperationCancelledException(
-              "Message sender close operation cancelled.");
+          if (messagesender_close(m_messageSender.get()))
+          {
+            throw std::runtime_error("Could not close message sender");
+          }
         }
-        if (std::get<0>(*result))
+        // The message sender (and it's underlying link) is in the half open state. Wait until the
+        // link has fully closed.
+        if (shouldWaitForClose)
         {
-          auto rv = std::move(std::get<0>(*result));
+          if (m_options.EnableTrace)
+          {
+            Log::Stream(Logger::Level::Verbose)
+                << "Wait for sender detach to complete. Current state: " << m_currentState;
+          }
+
+          // A connection that is gone never delivers the detach. The empty
+          // error keeps this close on its normal return path.
+          auto registration = m_session->GetConnection()->GetPendingOperations().Register(
+              [this](Models::_internal::AmqpError const&) {
+                m_closeQueue.CompleteOperation(Models::_internal::AmqpError{});
+              });
+
+          Context const closeContext{
+              _detail::ContextWithOperationDeadline(context, std::chrono::system_clock::now())};
+          auto result = m_closeQueue.WaitForResult(closeContext);
+          Models::_internal::AmqpError rv;
+          if (!result)
+          {
+            if (context.IsCancelled())
+            {
+              throw Azure::Core::OperationCancelledException(
+                  "Message sender close operation cancelled.");
+            }
+
+            rv
+                = {Models::_internal::AmqpErrorCondition::TimeoutError,
+                   "Message sender close operation timed out.",
+                   {}};
+          }
+          else
+          {
+            rv = std::move(std::get<0>(*result));
+          }
           if (rv)
           {
             throw std::runtime_error(
@@ -430,10 +544,23 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
           }
         }
       }
-
+      catch (...)
       {
-        auto lock{m_session->GetConnection()->Lock()};
+        CompleteClose();
+        throw;
+      }
 
+      CompleteClose();
+    }
+  }
+
+  void MessageSenderImpl::CompleteClose() noexcept
+  {
+    {
+      auto lock{m_session->GetConnection()->Lock()};
+
+      if (m_link)
+      {
         if (m_options.EnableTrace)
 
         {
@@ -446,26 +573,33 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         // Now that the connection is closed, the link is no longer needed. This will free the link
         m_link.reset();
       }
-      m_session->GetConnection()->EnableAsyncOperation(false);
-
-      m_senderOpen = false;
     }
+    m_session->GetConnection()->EnableAsyncOperation(false);
+
+    m_senderOpen = false;
   }
 
   void MessageSenderImpl::OnLinkDetached(Models::_internal::AmqpError const& error)
   {
+    // Record this first. The peer has taken the link away, so callers need a test for that rather
+    // than an exception thrown by an unrelated getter.
+    m_linkDetached.store(true, std::memory_order_release);
+
+    // Log before the open test. A detach that arrives while the sender is still
+    // opening leaves m_senderOpen false, and the open then fails with a generic
+    // error that does not name the condition. The $cbs sender takes that path
+    // when the service rejects its attach.
+    Log::Stream(Logger::Level::Warning)
+        << "Message sender link detached. Node: " << m_options.Name
+        << ", open: " << (m_senderOpen ? "yes" : "no")
+        << ", condition: " << error.Condition.ToString() << ", description: " << error.Description;
+
     if (m_senderOpen)
     {
       if (m_events)
       {
         m_events->OnMessageSenderDisconnected(
             MessageSenderFactory::CreateFromInternal(shared_from_this()), error);
-      }
-
-      if (m_options.EnableTrace)
-      {
-        // Log that an error occurred.
-        Log::Stream(Logger::Level::Warning) << "Message sender link detached: " << error;
       }
 
       // Cache the error we received in the OnDetach notification so we can return it to the user
@@ -544,12 +678,24 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
       Models::AmqpMessage const& message,
       Context const& context)
   {
+    // A caller that gave no deadline must not wait forever when the transport
+    // stops answering.
+    Context const sendContext{
+        _detail::ContextWithOperationDeadline(context, std::chrono::system_clock::now())};
+
+    // The uAMQP operation of a send that gave up stays in flight. This state keeps the late result
+    // of that send away from the send that comes next.
+    auto sendOperation{std::make_shared<SendOperation>()};
+    std::weak_ptr<MessageSenderImpl> weakSelf{shared_from_this()};
+
+    PendingOperationRegistry::Registration registration;
+    std::uint64_t sendId{0};
     {
       auto lock{m_session->GetConnection()->Lock()};
 
       QueueSendInternal(
           message,
-          [this](
+          [weakSelf, sendOperation](
               Azure::Core::Amqp::_internal::MessageSendStatus sendResult,
               Models::AmqpValue deliveryStatus) {
             Models::_internal::AmqpError error;
@@ -562,7 +708,11 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
             {
               if (deliveryStatus.IsNull())
               {
-                error = m_savedMessageError;
+                // A sender that is gone leaves the error empty.
+                if (auto self{weakSelf.lock()})
+                {
+                  error = self->m_savedMessageError;
+                }
               }
               else
               {
@@ -591,24 +741,57 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
             {
               // If we successfully sent the message, then whatever saved error should be cleared,
               // it's no longer valid.
-              m_savedMessageError = Models::_internal::AmqpError();
+              if (auto self{weakSelf.lock()})
+              {
+                self->m_savedMessageError = Models::_internal::AmqpError();
+              }
             }
-            m_sendCompleteQueue.CompleteOperation(sendResult, error);
+            sendOperation->Queue.CompleteOperation(sendResult, error);
           },
           context);
+
+      // Register under the connection lock, so the polling thread cannot
+      // deliver the close between the queue and this call. That thread also
+      // writes m_savedMessageError, so the waiter reads it without a lock and
+      // prefers the error of the link over the error of the connection.
+      registration = m_session->GetConnection()->GetPendingOperations().Register(
+          [this, sendOperation](Models::_internal::AmqpError const& error) {
+            sendOperation->Queue.CompleteOperation(
+                _internal::MessageSendStatus::Error,
+                m_savedMessageError ? m_savedMessageError : error);
+          });
+
+      // Add this send last, because nothing between here and the erase throws.
+      sendId = m_nextSendId++;
+      m_pendingSends.emplace(sendId, sendOperation);
     }
-    auto result = m_sendCompleteQueue.WaitForResult(context);
+    auto result = sendOperation->Queue.WaitForResult(sendContext);
+    {
+      auto lock{m_session->GetConnection()->Lock()};
+      m_pendingSends.erase(sendId);
+    }
     if (result)
     {
       return std::move(*result);
     }
-    else
+    else if (context.IsCancelled())
     {
       Models::_internal::AmqpError error{
           Models::_internal::AmqpErrorCondition::OperationCancelled,
           "Message send operation cancelled.",
           {}};
       return std::make_tuple(_internal::MessageSendStatus::Cancelled, error);
+    }
+    else
+    {
+      // Only the deadline that this call added expired. The Event Hubs retry
+      // policy treats a timeout as transient and a cancel as final, so these
+      // two paths must not share a condition.
+      Models::_internal::AmqpError error{
+          Models::_internal::AmqpErrorCondition::TimeoutError,
+          "Message send operation timed out.",
+          {}};
+      return std::make_tuple(_internal::MessageSendStatus::Timeout, error);
     }
   }
 

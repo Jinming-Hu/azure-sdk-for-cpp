@@ -961,6 +961,11 @@ void link_destroy(LINK_HANDLE link)
             amqpvalue_destroy(link->attach_properties);
         }
 
+        if (link->desired_capabilities != NULL)
+        {
+            amqpvalue_destroy(link->desired_capabilities);
+        }
+
         if (link->received_payload != NULL)
         {
             free(link->received_payload);
@@ -1187,14 +1192,22 @@ int link_set_desired_capabilities(LINK_HANDLE link, AMQP_VALUE desired_capabilit
     }
     else
     {
-        link->desired_capabilities = amqpvalue_clone(desired_capabilities);
-        if (link->desired_capabilities == NULL)
+        // Clone before the release. The caller can pass the handle that the link holds,
+        // and amqpvalue_clone only adds a reference to it.
+        AMQP_VALUE new_desired_capabilities = amqpvalue_clone(desired_capabilities);
+        if (new_desired_capabilities == NULL)
         {
             LogError("Failed cloning desired capabilities");
             result = MU_FAILURE;
         }
         else
         {
+            if (link->desired_capabilities != NULL)
+            {
+                amqpvalue_destroy(link->desired_capabilities);
+            }
+
+            link->desired_capabilities = new_desired_capabilities;
             result = 0;
         }
     }
@@ -1213,14 +1226,22 @@ int link_set_attach_properties(LINK_HANDLE link, fields attach_properties)
     }
     else
     {
-        link->attach_properties = amqpvalue_clone(attach_properties);
-        if (link->attach_properties == NULL)
+        // Clone before the release. The caller can pass the handle that the link holds,
+        // and amqpvalue_clone only adds a reference to it.
+        fields new_attach_properties = amqpvalue_clone(attach_properties);
+        if (new_attach_properties == NULL)
         {
             LogError("Failed cloning attach properties");
             result = MU_FAILURE;
         }
         else
         {
+            if (link->attach_properties != NULL)
+            {
+                amqpvalue_destroy(link->attach_properties);
+            }
+
+            link->attach_properties = new_attach_properties;
             result = 0;
         }
     }
@@ -1484,6 +1505,59 @@ static bool remove_pending_delivery_condition_function(const void* item, const v
     {
         result = false;
         *continue_processing = true;
+    }
+
+    return result;
+}
+
+int link_transfer_async_cancel(LINK_HANDLE link, ASYNC_OPERATION_HANDLE link_transfer_operation)
+{
+    int result;
+
+    if ((link == NULL) || (link_transfer_operation == NULL))
+    {
+        LogError("Invalid arguments: link = %p, link_transfer_operation = %p", link, link_transfer_operation);
+        result = MU_FAILURE;
+    }
+    else if (link->pending_deliveries == NULL)
+    {
+        LogError("Link has no pending deliveries");
+        result = MU_FAILURE;
+    }
+    else
+    {
+        LIST_ITEM_HANDLE pending_delivery = singlylinkedlist_get_head_item(link->pending_deliveries);
+
+        result = MU_FAILURE;
+        while (pending_delivery != NULL)
+        {
+            if ((ASYNC_OPERATION_HANDLE)singlylinkedlist_item_get_value(pending_delivery) == link_transfer_operation)
+            {
+                DELIVERY_INSTANCE* delivery_instance
+                    = GET_ASYNC_OPERATION_CONTEXT(DELIVERY_INSTANCE, link_transfer_operation);
+                if ((delivery_instance == NULL) || (delivery_instance->link != link))
+                {
+                    LogError("Pending delivery does not belong to link");
+                }
+                else if (singlylinkedlist_remove(link->pending_deliveries, pending_delivery) != 0)
+                {
+                    LogError("Cannot remove pending delivery");
+                }
+                else
+                {
+                    async_operation_destroy(link_transfer_operation);
+                    result = 0;
+                }
+                break;
+            }
+
+            pending_delivery = singlylinkedlist_get_next_item(pending_delivery);
+        }
+
+        if (pending_delivery == NULL)
+        {
+            LogError("Pending delivery was not found");
+        }
     }
 
     return result;

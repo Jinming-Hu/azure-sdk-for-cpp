@@ -1,5 +1,44 @@
 # Release History
 
+## 12.20.0-beta.2 (Unreleased)
+
+### Features Added
+
+### Breaking Changes
+
+### Bugs Fixed
+
+### Other Changes
+
+## 12.20.0-beta.1 (2026-11-06)
+
+### Features Added
+
+- Bumped up API version to `2027-03-07`.
+- Added the share creation time to `ShareClient::GetProperties` and
+  `ShareServiceClient::ListShares` responses.
+- Added support for enabling and configuring Files Change Feed when creating or updating a share.
+- Added support for addressing files and directories by file ID, retrieving their properties, and
+  listing a file's hard links.
+
+## 12.19.0 (2026-09-29)
+
+### Features Added
+
+- Features in `12.19.0-beta.1` are now generally available.
+
+## 12.19.0-beta.1 (2026-07-29)
+
+### Features Added
+
+- Bumped up API version to `2026-10-06`.
+- Added `ShareFileClient::GetAllRangeList` and `ShareFileClient::GetAllRangeListDiff`, paged
+  variants of `GetRangeList` / `GetRangeListDiff`.
+
+### Other Changes
+
+- Updated the default concurrency for upload and download operations. It now scales with the number of hardware threads available, clamped between 8 and 96 (previously a fixed value of 5).
+
 ## 12.18.0 (2026-06-11)
 
 ### Features Added

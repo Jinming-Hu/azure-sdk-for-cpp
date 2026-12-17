@@ -30,6 +30,34 @@ namespace Azure { namespace Storage { namespace Test {
     m_fileClient->Create(1024);
   }
 
+  TEST_F(FileShareFileClientTest, FileIdAddressing_PLAYBACKONLY_)
+  {
+    auto pathProperties = m_fileClient->GetProperties().Value;
+    ASSERT_FALSE(pathProperties.SmbProperties.FileId.empty());
+    ASSERT_FALSE(pathProperties.SmbProperties.ParentFileId.empty());
+
+    auto fileIdClient = m_shareClient->GetFileClientByFileId(pathProperties.SmbProperties.FileId);
+    auto fileIdProperties = fileIdClient.GetProperties().Value;
+    ASSERT_TRUE(fileIdProperties.FileName.HasValue());
+    EXPECT_EQ(fileIdProperties.FileName.Value(), m_fileName);
+    EXPECT_EQ(fileIdProperties.SmbProperties.FileId, pathProperties.SmbProperties.FileId);
+
+    auto links = fileIdClient.GetFileLinks().Value;
+    ASSERT_EQ(links.Links.size(), 1);
+    EXPECT_EQ(links.Links[0].Name, m_fileName);
+    EXPECT_EQ(links.Links[0].ParentId, pathProperties.SmbProperties.ParentFileId);
+
+    auto directoryPathProperties = m_fileShareDirectoryClient->GetProperties().Value;
+    ASSERT_FALSE(directoryPathProperties.SmbProperties.FileId.empty());
+    auto directoryIdClient
+        = m_shareClient->GetDirectoryClientByFileId(directoryPathProperties.SmbProperties.FileId);
+    auto directoryIdProperties = directoryIdClient.GetProperties().Value;
+    ASSERT_TRUE(directoryIdProperties.FileName.HasValue());
+    EXPECT_EQ(directoryIdProperties.FileName.Value(), m_directoryName);
+    EXPECT_EQ(
+        directoryIdProperties.SmbProperties.FileId, directoryPathProperties.SmbProperties.FileId);
+  }
+
   TEST_F(FileShareFileClientTest, CreateDeleteFiles)
   {
     {
@@ -542,13 +570,13 @@ namespace Azure { namespace Storage { namespace Test {
             StorageException);
       }
     };
-    auto testDownloadToFile = [&](int concurrency,
+    auto testDownloadToFile = [&](std::string tempFilename,
+                                  int concurrency,
                                   int64_t downloadSize,
                                   Azure::Nullable<int64_t> offset = {},
                                   Azure::Nullable<int64_t> length = {},
                                   Azure::Nullable<int64_t> initialChunkSize = {},
                                   Azure::Nullable<int64_t> chunkSize = {}) {
-      std::string tempFilename = RandomString();
       std::vector<uint8_t> expectedData = fileContent;
       int64_t fileSize = fileContent.size();
       int64_t actualDownloadSize = (std::min)(downloadSize, fileSize);
@@ -620,10 +648,19 @@ namespace Azure { namespace Storage { namespace Test {
         int64_t offset = offsetDistribution(random_generator);
         std::uniform_int_distribution<int64_t> lengthDistribution(1, 64_KB);
         int64_t length = lengthDistribution(random_generator);
+        std::string tempFilename = RandomString();
         futures.emplace_back(std::async(
             std::launch::async, testDownloadToBuffer, c, fileSize, offset, length, 4_KB, 4_KB));
         futures.emplace_back(std::async(
-            std::launch::async, testDownloadToFile, c, fileSize, offset, length, 4_KB, 4_KB));
+            std::launch::async,
+            testDownloadToFile,
+            std::move(tempFilename),
+            c,
+            fileSize,
+            offset,
+            length,
+            4_KB,
+            4_KB));
       }
 
       // buffer not big enough
@@ -965,6 +1002,214 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(1024, result.Ranges[1].Offset);
     EXPECT_TRUE(result.Ranges[1].Length.HasValue());
     EXPECT_EQ(static_cast<int32_t>(fileSize / 2) - 1024, result.Ranges[1].Length.Value());
+  }
+
+  TEST_F(FileShareClientTest, GetAllRangeListPaged)
+  {
+    // Create a file with several non-contiguous valid ranges so the service can split them
+    // across pages when PageSizeHint is small.
+    const int32_t rangeSize = 512;
+    const int32_t numRanges = 5;
+    const int64_t gap = 4 * 1024;
+    const int64_t fileSize = gap * numRanges;
+
+    auto fileClient = m_shareClient->GetRootDirectoryClient().GetFileClient(RandomString());
+    fileClient.Create(fileSize);
+
+    const std::vector<uint8_t> rangeContent = RandomBuffer(rangeSize);
+    for (int i = 0; i < numRanges; ++i)
+    {
+      auto stream = Core::IO::MemoryBodyStream(rangeContent);
+      EXPECT_NO_THROW(fileClient.UploadRange(i * gap, stream));
+    }
+
+    // Baseline: GetAllRangeList without pagination returns all ranges in a single page.
+    {
+      size_t totalRanges = 0;
+      Files::Shares::GetFileRangeListOptions options;
+      size_t numPages = 0;
+      for (auto pagedResponse = fileClient.GetAllRangeList(options); pagedResponse.HasPage();
+           pagedResponse.MoveToNextPage())
+      {
+        totalRanges += pagedResponse.Ranges.size();
+        ++numPages;
+        EXPECT_EQ(pagedResponse.FileSize, fileSize);
+      }
+      EXPECT_EQ(totalRanges, static_cast<size_t>(numRanges));
+      EXPECT_GE(numPages, 1U);
+    }
+
+    // PageSizeHint: server should split the result into multiple pages of at most 2 ranges each,
+    // and the aggregate across pages should still equal the total.
+    {
+      Files::Shares::GetFileRangeListOptions options;
+      options.PageSizeHint = 2;
+      size_t aggregatedRanges = 0;
+      size_t numPages = 0;
+      std::string lastContinuationToken;
+      for (auto page = fileClient.GetAllRangeList(options); page.HasPage(); page.MoveToNextPage())
+      {
+        EXPECT_LE(page.Ranges.size(), static_cast<size_t>(options.PageSizeHint.Value()));
+        aggregatedRanges += page.Ranges.size();
+        ++numPages;
+        if (page.NextPageToken.HasValue())
+        {
+          lastContinuationToken = page.NextPageToken.Value();
+          EXPECT_FALSE(lastContinuationToken.empty());
+        }
+      }
+      EXPECT_EQ(aggregatedRanges, numRanges);
+      EXPECT_GE(numPages, 3U);
+    }
+
+    // ContinuationToken: explicitly drive the second page using the token returned from the
+    // first, and verify it returns the remaining ranges without overlap.
+    {
+      Files::Shares::GetFileRangeListOptions firstPageOptions;
+      firstPageOptions.PageSizeHint = 2;
+      auto firstPage = fileClient.GetAllRangeList(firstPageOptions);
+      ASSERT_TRUE(firstPage.HasPage());
+      ASSERT_TRUE(firstPage.NextPageToken.HasValue());
+      EXPECT_FALSE(firstPage.NextPageToken.Value().empty());
+      EXPECT_LE(firstPage.Ranges.size(), 2U);
+
+      const auto firstPageContinuationToken = firstPage.NextPageToken.Value();
+
+      Files::Shares::GetFileRangeListOptions secondPageOptions;
+      secondPageOptions.ContinuationToken = firstPageContinuationToken;
+      auto secondPage = fileClient.GetAllRangeList(secondPageOptions);
+      ASSERT_TRUE(secondPage.HasPage());
+      EXPECT_GT(secondPage.Ranges.size(), 0U);
+
+      {
+        Files::Shares::GetFileRangeListOptions remainingOptions;
+        remainingOptions.ContinuationToken = firstPageContinuationToken;
+        Files::Shares::Models::GetFileRangeListResult remainingResult;
+        EXPECT_NO_THROW(remainingResult = fileClient.GetRangeList(remainingOptions).Value);
+        EXPECT_EQ(
+            remainingResult.Ranges.size(),
+            static_cast<size_t>(numRanges) - firstPage.Ranges.size());
+      }
+
+      {
+        Files::Shares::GetFileRangeListOptions partialOptions;
+        partialOptions.ContinuationToken = firstPageContinuationToken;
+        partialOptions.PageSizeHint = 1;
+        EXPECT_THROW(fileClient.GetRangeList(partialOptions), StorageException);
+      }
+    }
+  }
+
+  TEST_F(FileShareClientTest, GetAllRangeListDiffPaged)
+  {
+    // Create a file with several non-contiguous valid ranges, snapshot it, then add more
+    // non-contiguous ranges after the snapshot so the diff has multiple changed ranges that
+    // the service can split across pages when PageSizeHint is small.
+    const int32_t rangeSize = 512;
+    const int32_t numRanges = 5;
+    const int64_t gap = 4 * 1024;
+    const int64_t fileSize = gap * numRanges * 2;
+
+    auto fileClient = m_shareClient->GetRootDirectoryClient().GetFileClient(RandomString());
+    fileClient.Create(fileSize);
+
+    const std::vector<uint8_t> rangeContent = RandomBuffer(rangeSize);
+    for (int i = 0; i < numRanges; ++i)
+    {
+      auto stream = Core::IO::MemoryBodyStream(rangeContent);
+      EXPECT_NO_THROW(fileClient.UploadRange(i * gap, stream));
+    }
+
+    // sleep for 1 second to make sure the previous operation is finished
+    TestSleep(std::chrono::milliseconds(1000));
+    auto snapshot = m_shareClient->CreateSnapshot().Value.Snapshot;
+
+    // Upload another set of non-contiguous ranges after the snapshot; these are the changed
+    // ranges that GetAllRangeListDiff should return.
+    for (int i = 0; i < numRanges; ++i)
+    {
+      auto stream = Core::IO::MemoryBodyStream(rangeContent);
+      EXPECT_NO_THROW(fileClient.UploadRange(numRanges * gap + i * gap, stream));
+    }
+
+    // Baseline: GetAllRangeListDiff without pagination returns all changed ranges.
+    {
+      size_t totalRanges = 0;
+      Files::Shares::GetFileRangeListOptions options;
+      size_t numPages = 0;
+      for (auto pagedResponse = fileClient.GetAllRangeListDiff(snapshot, options);
+           pagedResponse.HasPage();
+           pagedResponse.MoveToNextPage())
+      {
+        totalRanges += pagedResponse.Ranges.size();
+        ++numPages;
+        EXPECT_EQ(pagedResponse.FileSize, fileSize);
+      }
+      EXPECT_EQ(totalRanges, static_cast<size_t>(numRanges));
+      EXPECT_GE(numPages, 1U);
+    }
+
+    // PageSizeHint: server should split the result into multiple pages of at most 2 ranges each,
+    // and the aggregate across pages should still equal the total.
+    {
+      Files::Shares::GetFileRangeListOptions options;
+      options.PageSizeHint = 2;
+      size_t aggregatedRanges = 0;
+      size_t numPages = 0;
+      std::string lastContinuationToken;
+      for (auto page = fileClient.GetAllRangeListDiff(snapshot, options); page.HasPage();
+           page.MoveToNextPage())
+      {
+        EXPECT_LE(page.Ranges.size(), static_cast<size_t>(options.PageSizeHint.Value()));
+        aggregatedRanges += page.Ranges.size();
+        ++numPages;
+        if (page.NextPageToken.HasValue())
+        {
+          lastContinuationToken = page.NextPageToken.Value();
+          EXPECT_FALSE(lastContinuationToken.empty());
+        }
+      }
+      EXPECT_EQ(aggregatedRanges, numRanges);
+      EXPECT_GE(numPages, 3U);
+    }
+
+    // ContinuationToken: explicitly drive the second page using the token returned from the
+    // first, and verify it returns the remaining ranges without overlap.
+    {
+      Files::Shares::GetFileRangeListOptions firstPageOptions;
+      firstPageOptions.PageSizeHint = 2;
+      auto firstPage = fileClient.GetAllRangeListDiff(snapshot, firstPageOptions);
+      ASSERT_TRUE(firstPage.HasPage());
+      ASSERT_TRUE(firstPage.NextPageToken.HasValue());
+      EXPECT_FALSE(firstPage.NextPageToken.Value().empty());
+      EXPECT_LE(firstPage.Ranges.size(), 2U);
+
+      const auto firstPageContinuationToken = firstPage.NextPageToken.Value();
+
+      Files::Shares::GetFileRangeListOptions secondPageOptions;
+      secondPageOptions.ContinuationToken = firstPageContinuationToken;
+      auto secondPage = fileClient.GetAllRangeListDiff(snapshot, secondPageOptions);
+      ASSERT_TRUE(secondPage.HasPage());
+      EXPECT_GT(secondPage.Ranges.size(), 0U);
+
+      {
+        Files::Shares::GetFileRangeListOptions remainingOptions;
+        remainingOptions.ContinuationToken = firstPageContinuationToken;
+        Files::Shares::Models::GetFileRangeListResult remainingResult;
+        EXPECT_NO_THROW(
+            remainingResult = fileClient.GetRangeListDiff(snapshot, remainingOptions).Value);
+        EXPECT_EQ(
+            remainingResult.Ranges.size(),
+            static_cast<size_t>(numRanges) - firstPage.Ranges.size());
+      }
+
+      {
+        Files::Shares::GetFileRangeListOptions partialOptions;
+        partialOptions.ContinuationToken = firstPageContinuationToken;
+        partialOptions.PageSizeHint = 1;
+        EXPECT_THROW(fileClient.GetRangeListDiff(snapshot, partialOptions), StorageException);
+      }
+    }
   }
 
   TEST_F(FileShareFileClientTest, GetRangeListWithRange)
@@ -1740,7 +1985,7 @@ namespace Azure { namespace Storage { namespace Test {
     testTrailingDot(false);
   }
 
-  TEST_F(FileShareFileClientTest, OAuth_PLAYBACKONLY_)
+  TEST_F(FileShareFileClientTest, OAuth)
   {
     const std::string fileName = RandomString();
 
@@ -1824,7 +2069,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_NO_THROW(fileClient1.GetProperties());
   }
 
-  TEST_F(FileShareFileClientTest, OAuthCopy_PLAYBACKONLY_)
+  TEST_F(FileShareFileClientTest, OAuthCopy)
   {
     const std::string fileName = RandomString();
 
@@ -1911,7 +2156,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_TRUE(client1.GetUrl().find("snapshot=" + timestamp2) == std::string::npos);
   }
 
-  TEST_F(FileShareFileClientTest, Audience_PLAYBACKONLY_)
+  TEST_F(FileShareFileClientTest, Audience)
   {
     auto credential = GetTestCredential();
     auto clientOptions = InitStorageClientOptions<Files::Shares::ShareClientOptions>();
@@ -1987,7 +2232,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(xorAccessRights, accessRightsA ^ accessRightsB);
   }
 
-  TEST_F(FileShareFileClientTest, FilePermissionFormat_PLAYBACKONLY_)
+  TEST_F(FileShareFileClientTest, FilePermissionFormat)
   {
     auto sddlPermission
         = "O:S-1-5-21-2127521184-1604012920-1887927527-21560751G:S-1-5-21-2127521184-1604012920-"
@@ -2117,7 +2362,7 @@ namespace Azure { namespace Storage { namespace Test {
     }
   }
 
-  TEST_F(FileShareFileClientTest, FilePermissionFormatForCopy_PLAYBACKONLY_)
+  TEST_F(FileShareFileClientTest, FilePermissionFormatForCopy)
   {
     auto sddlPermission
         = "O:S-1-5-21-2127521184-1604012920-1887927527-21560751G:S-1-5-21-2127521184-1604012920-"
@@ -2211,16 +2456,9 @@ namespace Azure { namespace Storage { namespace Test {
     }
   }
 
-  TEST_F(FileShareFileClientTest, PremiumPosixProperties_PLAYBACKONLY_)
+  TEST_F(NfsFileShareClientTest, PremiumPosixProperties)
   {
-    auto shareServiceClient = *m_premiumShareServiceClient;
-
-    auto shareName = LowercaseRandomString();
-    auto shareClient = GetPremiumShareClientForTest(shareName);
-    Files::Shares::CreateShareOptions shareOptions;
-    shareOptions.EnabledProtocols = Files::Shares::Models::ShareProtocols::Nfs;
-    EXPECT_NO_THROW(shareClient.Create(shareOptions));
-    auto otherProperties = m_fileClient->GetProperties().Value;
+    auto& shareClient = *m_shareClient;
 
     auto fileName = LowercaseRandomString();
     auto fileClient = shareClient.GetRootDirectoryClient().GetFileClient(fileName);
@@ -2337,8 +2575,8 @@ namespace Azure { namespace Storage { namespace Test {
     auto symbolicLinkClient
         = shareClient.GetRootDirectoryClient().GetFileClient(LowercaseRandomString());
     Files::Shares::CreateSymbolicLinkOptions createSymbolicLinkOptions;
-    createSymbolicLinkOptions.CreatedOn = otherProperties.SmbProperties.CreatedOn;
-    createSymbolicLinkOptions.LastWrittenOn = otherProperties.SmbProperties.LastWrittenOn;
+    createSymbolicLinkOptions.CreatedOn = properties.SmbProperties.CreatedOn;
+    createSymbolicLinkOptions.LastWrittenOn = properties.SmbProperties.LastWrittenOn;
 
     createSymbolicLinkOptions.Metadata = RandomMetadata();
     createSymbolicLinkOptions.Group = "123";
@@ -2451,6 +2689,7 @@ namespace Azure { namespace Storage { namespace Test {
     // From file
     fileClient = shareClient.GetRootDirectoryClient().GetFileClient(LowercaseRandomString());
     EXPECT_NO_THROW(fileClient.UploadFrom(tempFilename, uploadOptions));
+    DeleteFile(tempFilename);
     properties = fileClient.GetProperties().Value;
     EXPECT_TRUE(properties.PosixProperties.FileMode.HasValue());
     EXPECT_EQ(properties.PosixProperties.FileMode.Value().ToOctalFileMode(), octalMode);
@@ -2467,15 +2706,9 @@ namespace Azure { namespace Storage { namespace Test {
         Files::Shares::Models::NfsFileType::Regular);
   }
 
-  TEST_F(FileShareFileClientTest, PremiumPosixPropertiesForCopy_PLAYBACKONLY_)
+  TEST_F(NfsFileShareClientTest, PremiumPosixPropertiesForCopy)
   {
-    auto shareServiceClient = *m_premiumShareServiceClient;
-
-    auto shareName = LowercaseRandomString();
-    auto shareClient = GetPremiumShareClientForTest(shareName);
-    Files::Shares::CreateShareOptions shareOptions;
-    shareOptions.EnabledProtocols = Files::Shares::Models::ShareProtocols::Nfs;
-    EXPECT_NO_THROW(shareClient.Create(shareOptions));
+    auto& shareClient = *m_shareClient;
 
     auto sourceName = LowercaseRandomString();
     auto sourceClient = shareClient.GetRootDirectoryClient().GetFileClient(sourceName);

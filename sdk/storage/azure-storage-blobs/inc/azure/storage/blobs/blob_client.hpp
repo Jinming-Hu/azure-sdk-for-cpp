@@ -24,6 +24,7 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
 namespace Azure { namespace Storage { namespace Blobs {
 
   namespace _detail {
+    class DataLocalityLayoutState;
     AZ_STORAGE_BLOBS_DLLEXPORT extern const Azure::Core::Context::Key
         DataLakeInteroperabilityExtraOptionsKey;
   } // namespace _detail
@@ -430,30 +431,20 @@ namespace Azure { namespace Storage { namespace Blobs {
     Azure::Core::Url m_blobUrl;
     /** @brief Http Pipeline */
     std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> m_pipeline;
-    /** @brief Customer provided encryption key. */
-    Azure::Nullable<EncryptionKey> m_customerProvidedKey;
-    /** @brief Encryption scope. */
-    Azure::Nullable<std::string> m_encryptionScope;
-    /** @brief Upload TransferValidationOptions */
-    Azure::Nullable<TransferValidationOptions> m_uploadValidationOptions;
-    /** @brief Download TransferValidationOptions */
-    Azure::Nullable<TransferValidationOptions> m_downloadValidationOptions;
+    /** @brief Client configuration */
+    _detail::BlobClientConfiguration m_clientConfiguration;
 
   private:
+    _detail::BlobLayoutPagedResponse GetLayout(
+        const _detail::GetBlobLayoutOptions& options = _detail::GetBlobLayoutOptions(),
+        const Azure::Core::Context& context = Azure::Core::Context()) const;
+
     explicit BlobClient(
         Azure::Core::Url blobUrl,
         std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> pipeline,
-        Azure::Nullable<EncryptionKey> customerProvidedKey = Azure::Nullable<EncryptionKey>(),
-        Azure::Nullable<std::string> encryptionScope = Azure::Nullable<std::string>(),
-        Azure::Nullable<TransferValidationOptions> uploadValidationOptions
-        = Azure::Nullable<TransferValidationOptions>(),
-        Azure::Nullable<TransferValidationOptions> downloadValidationOptions
-        = Azure::Nullable<TransferValidationOptions>())
+        _detail::BlobClientConfiguration clientConfiguration)
         : m_blobUrl(std::move(blobUrl)), m_pipeline(std::move(pipeline)),
-          m_customerProvidedKey(std::move(customerProvidedKey)),
-          m_encryptionScope(std::move(encryptionScope)),
-          m_uploadValidationOptions(std::move(uploadValidationOptions)),
-          m_downloadValidationOptions(std::move(downloadValidationOptions))
+          m_clientConfiguration(std::move(clientConfiguration))
     {
     }
 
@@ -464,5 +455,7 @@ namespace Azure { namespace Storage { namespace Blobs {
     friend class BlobLeaseClient;
     friend class BlobServiceBatch;
     friend class BlobContainerBatch;
+    friend class _detail::BlobLayoutPagedResponse;
+    friend class _detail::DataLocalityLayoutState;
   };
 }}} // namespace Azure::Storage::Blobs

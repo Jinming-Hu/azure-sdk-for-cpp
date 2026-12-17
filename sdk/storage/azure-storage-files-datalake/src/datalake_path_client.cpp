@@ -12,8 +12,7 @@
 #include <azure/storage/common/internal/constants.hpp>
 #include <azure/storage/common/internal/shared_key_policy.hpp>
 #include <azure/storage/common/internal/storage_bearer_token_auth.hpp>
-#include <azure/storage/common/internal/storage_per_retry_policy.hpp>
-#include <azure/storage/common/internal/storage_service_version_policy.hpp>
+#include <azure/storage/common/internal/storage_pipeline.hpp>
 #include <azure/storage/common/internal/storage_switch_to_secondary_policy.hpp>
 #include <azure/storage/common/storage_common.hpp>
 #include <azure/storage/common/storage_exception.hpp>
@@ -57,23 +56,16 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     m_clientConfiguration.UploadValidationOptions = options.UploadValidationOptions;
     m_clientConfiguration.DownloadValidationOptions = options.DownloadValidationOptions;
 
-    DataLakeClientOptions newOptions = options;
-    newOptions.PerRetryPolicies.emplace_back(
-        std::make_unique<_internal::SharedKeyPolicy>(credential));
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::DatalakeServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_pathUrl.GetHost();
+    pipelineOptions.SecondaryHost = options.SecondaryHostForRetryReads;
+    pipelineOptions.ApiVersion = options.ApiVersion;
+    pipelineOptions.SharedKeyAuthPolicy = std::make_unique<_internal::SharedKeyPolicy>(credential);
 
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
-        m_pathUrl.GetHost(), newOptions.SecondaryHostForRetryReads));
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
-    perOperationPolicies.emplace_back(
-        std::make_unique<_internal::StorageServiceVersionPolicy>(newOptions.ApiVersion));
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        newOptions,
-        _internal::DatalakeServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   DataLakePathClient::DataLakePathClient(
@@ -92,29 +84,25 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     m_clientConfiguration.UploadValidationOptions = options.UploadValidationOptions;
     m_clientConfiguration.DownloadValidationOptions = options.DownloadValidationOptions;
 
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
-        m_pathUrl.GetHost(), options.SecondaryHostForRetryReads));
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::DatalakeServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_pathUrl.GetHost();
+    pipelineOptions.SecondaryHost = options.SecondaryHostForRetryReads;
+    pipelineOptions.ApiVersion = options.ApiVersion;
     {
       Azure::Core::Credentials::TokenRequestContext tokenContext;
       tokenContext.Scopes.emplace_back(
           options.Audience.HasValue()
               ? _internal::GetDefaultScopeForAudience(options.Audience.Value().ToString())
               : _internal::StorageScope);
-      perRetryPolicies.emplace_back(
-          std::make_unique<_internal::StorageBearerTokenAuthenticationPolicy>(
-              credential, tokenContext, options.EnableTenantDiscovery));
+      pipelineOptions.TokenAuthPolicy
+          = std::make_unique<_internal::StorageBearerTokenAuthenticationPolicy>(
+              credential, tokenContext, options.EnableTenantDiscovery);
     }
-    perOperationPolicies.emplace_back(
-        std::make_unique<_internal::StorageServiceVersionPolicy>(options.ApiVersion));
+
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        options,
-        _internal::DatalakeServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   DataLakePathClient::DataLakePathClient(
@@ -129,19 +117,15 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     m_clientConfiguration.UploadValidationOptions = options.UploadValidationOptions;
     m_clientConfiguration.DownloadValidationOptions = options.DownloadValidationOptions;
 
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
-        m_pathUrl.GetHost(), options.SecondaryHostForRetryReads));
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
-    perOperationPolicies.emplace_back(
-        std::make_unique<_internal::StorageServiceVersionPolicy>(options.ApiVersion));
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::DatalakeServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_pathUrl.GetHost();
+    pipelineOptions.SecondaryHost = options.SecondaryHostForRetryReads;
+    pipelineOptions.ApiVersion = options.ApiVersion;
+
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        options,
-        _internal::DatalakeServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   Azure::Response<Models::SetPathAccessControlListResult> DataLakePathClient::SetAccessControlList(
@@ -359,61 +343,8 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
             Blobs::_detail::DataLakeInteroperabilityExtraOptionsKey,
             options.IncludeUserPrincipalName.Value())
                                                     : context);
-    Models::PathProperties ret;
-    ret.ETag = std::move(response.Value.ETag);
-    ret.LastModified = std::move(response.Value.LastModified);
-    ret.CreatedOn = std::move(response.Value.CreatedOn);
-    ret.Metadata = std::move(response.Value.Metadata);
-    ret.LeaseDuration = std::move(response.Value.LeaseDuration);
-    ret.LeaseState = std::move(response.Value.LeaseState);
-    ret.LeaseStatus = std::move(response.Value.LeaseStatus);
-    ret.HttpHeaders = std::move(response.Value.HttpHeaders);
-    ret.IsServerEncrypted = response.Value.IsServerEncrypted;
-    ret.EncryptionKeySha256 = std::move(response.Value.EncryptionKeySha256);
-    ret.EncryptionScope = std::move(response.Value.EncryptionScope);
-    ret.CopyId = std::move(response.Value.CopyId);
-    ret.CopySource = std::move(response.Value.CopySource);
-    ret.CopyStatus = std::move(response.Value.CopyStatus);
-    ret.CopyProgress = std::move(response.Value.CopyProgress);
-    ret.CopyCompletedOn = std::move(response.Value.CopyCompletedOn);
-    ret.ExpiresOn = std::move(response.Value.ExpiresOn);
-    ret.LastAccessedOn = std::move(response.Value.LastAccessedOn);
-    ret.FileSize = response.Value.BlobSize;
-    ret.ArchiveStatus = std::move(response.Value.ArchiveStatus);
-    ret.RehydratePriority = std::move(response.Value.RehydratePriority);
-    ret.CopyStatusDescription = std::move(response.Value.CopyStatusDescription);
-    ret.IsIncrementalCopy = std::move(response.Value.IsIncrementalCopy);
-    ret.IncrementalCopyDestinationSnapshot
-        = std::move(response.Value.IncrementalCopyDestinationSnapshot);
-    ret.VersionId = std::move(response.Value.VersionId);
-    ret.IsCurrentVersion = std::move(response.Value.IsCurrentVersion);
-    ret.IsDirectory = _detail::MetadataIndicatesIsDirectory(ret.Metadata);
-    auto& headers = response.RawResponse->GetHeaders();
-    auto encryptionContext = headers.find(_detail::EncryptionContextHeaderName);
-    if (encryptionContext != headers.end())
-    {
-      ret.EncryptionContext = encryptionContext->second;
-    }
-    auto acl = headers.find(_detail::AclHeaderName);
-    if (acl != headers.end())
-    {
-      ret.Acls = Models::Acl::DeserializeAcls(acl->second);
-    }
-    auto owner = headers.find(_detail::OwnerHeaderName);
-    if (owner != headers.end())
-    {
-      ret.Owner = owner->second;
-    }
-    auto group = headers.find(_detail::GroupHeaderName);
-    if (group != headers.end())
-    {
-      ret.Group = group->second;
-    }
-    auto permissions = headers.find(_detail::PermissionsHeaderName);
-    if (permissions != headers.end())
-    {
-      ret.Permissions = permissions->second;
-    }
+    auto ret = _detail::PathPropertiesFromBlobProperties(
+        std::move(response.Value), *response.RawResponse);
     return Azure::Response<Models::PathProperties>(std::move(ret), std::move(response.RawResponse));
   }
 

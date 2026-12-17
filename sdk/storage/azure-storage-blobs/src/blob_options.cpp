@@ -3,7 +3,24 @@
 
 #include "azure/storage/blobs/blob_options.hpp"
 
+#include "private/token_credential_session_cache.hpp"
+
 namespace Azure { namespace Storage { namespace Blobs {
+
+  SessionCache::SessionCache() = default;
+
+  SessionCache::~SessionCache() = default;
+
+  TokenCredentialSessionCache::TokenCredentialSessionCache(
+      const std::string& serviceUrl,
+      std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
+      const BlobClientOptions& options)
+  {
+    m_cache = std::make_shared<_detail::TokenCredentialSessionCache>(
+        serviceUrl, std::move(credential), options);
+  }
+
+  TokenCredentialSessionCache::~TokenCredentialSessionCache() = default;
 
   const BlobAudience BlobAudience::DefaultAudience(_internal::StorageDefaultAudience);
 

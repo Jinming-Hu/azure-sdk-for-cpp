@@ -3,6 +3,7 @@
 
 #include "azure/storage/files/shares/share_directory_client.hpp"
 
+#include "azure/storage/files/shares/share_constants.hpp"
 #include "azure/storage/files/shares/share_file_client.hpp"
 #include "private/package_version.hpp"
 
@@ -11,12 +12,13 @@
 #include <azure/storage/common/crypt.hpp>
 #include <azure/storage/common/internal/constants.hpp>
 #include <azure/storage/common/internal/shared_key_policy.hpp>
-#include <azure/storage/common/internal/storage_per_retry_policy.hpp>
-#include <azure/storage/common/internal/storage_service_version_policy.hpp>
+#include <azure/storage/common/internal/storage_pipeline.hpp>
 #include <azure/storage/common/storage_common.hpp>
 #include <azure/storage/common/storage_exception.hpp>
 
 namespace Azure { namespace Storage { namespace Files { namespace Shares {
+
+  std::string ShareDirectoryClient::GetFileId() const { return m_fileId.ValueOr(std::string()); }
 
   ShareDirectoryClient ShareDirectoryClient::CreateFromConnectionString(
       const std::string& connectionString,
@@ -41,114 +43,109 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
   }
 
   ShareDirectoryClient::ShareDirectoryClient(
+      Core::Url shareDirectoryUrl,
+      std::shared_ptr<Core::Http::_internal::HttpPipeline> pipeline,
+      _detail::ShareClientConfiguration clientConfiguration)
+      : m_shareDirectoryUrl(std::move(shareDirectoryUrl)),
+        m_fileId(_detail::GetFileIdFromUrl(m_shareDirectoryUrl)), m_pipeline(std::move(pipeline)),
+        m_clientConfiguration(std::move(clientConfiguration))
+  {
+  }
+
+  ShareDirectoryClient::ShareDirectoryClient(
       const std::string& shareDirectoryUrl,
       std::shared_ptr<StorageSharedKeyCredential> credential,
       const ShareClientOptions& options)
-      : m_shareDirectoryUrl(shareDirectoryUrl), m_allowTrailingDot(options.AllowTrailingDot),
-        m_allowSourceTrailingDot(options.AllowSourceTrailingDot),
-        m_shareTokenIntent(options.ShareTokenIntent),
-        m_uploadValidationOptions(options.UploadValidationOptions),
-        m_downloadValidationOptions(options.DownloadValidationOptions)
+      : m_shareDirectoryUrl(shareDirectoryUrl)
   {
-    ShareClientOptions newOptions = options;
-    newOptions.PerRetryPolicies.emplace_back(
-        std::make_unique<_internal::SharedKeyPolicy>(credential));
+    m_fileId = _detail::GetFileIdFromUrl(m_shareDirectoryUrl);
+    m_clientConfiguration.AllowTrailingDot = options.AllowTrailingDot;
+    m_clientConfiguration.AllowSourceTrailingDot = options.AllowSourceTrailingDot;
+    m_clientConfiguration.ShareTokenIntent = options.ShareTokenIntent;
+    m_clientConfiguration.UploadValidationOptions = options.UploadValidationOptions;
+    m_clientConfiguration.DownloadValidationOptions = options.DownloadValidationOptions;
 
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
-    perOperationPolicies.emplace_back(
-        std::make_unique<_internal::StorageServiceVersionPolicy>(newOptions.ApiVersion));
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::FileServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_shareDirectoryUrl.GetHost();
+    pipelineOptions.ApiVersion = options.ApiVersion;
+    pipelineOptions.SharedKeyAuthPolicy = std::make_unique<_internal::SharedKeyPolicy>(credential);
+
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        newOptions,
-        _internal::FileServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   ShareDirectoryClient::ShareDirectoryClient(
       const std::string& shareDirectoryUrl,
       std::shared_ptr<const Core::Credentials::TokenCredential> credential,
       const ShareClientOptions& options)
-      : m_shareDirectoryUrl(shareDirectoryUrl), m_allowTrailingDot(options.AllowTrailingDot),
-        m_allowSourceTrailingDot(options.AllowSourceTrailingDot),
-        m_shareTokenIntent(options.ShareTokenIntent),
-        m_uploadValidationOptions(options.UploadValidationOptions),
-        m_downloadValidationOptions(options.DownloadValidationOptions)
+      : m_shareDirectoryUrl(shareDirectoryUrl)
   {
-    ShareClientOptions newOptions = options;
+    m_fileId = _detail::GetFileIdFromUrl(m_shareDirectoryUrl);
+    m_clientConfiguration.AllowTrailingDot = options.AllowTrailingDot;
+    m_clientConfiguration.AllowSourceTrailingDot = options.AllowSourceTrailingDot;
+    m_clientConfiguration.ShareTokenIntent = options.ShareTokenIntent;
+    m_clientConfiguration.UploadValidationOptions = options.UploadValidationOptions;
+    m_clientConfiguration.DownloadValidationOptions = options.DownloadValidationOptions;
 
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::FileServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_shareDirectoryUrl.GetHost();
+    pipelineOptions.ApiVersion = options.ApiVersion;
     {
       Azure::Core::Credentials::TokenRequestContext tokenContext;
       tokenContext.Scopes.emplace_back(
           options.Audience.HasValue()
               ? _internal::GetDefaultScopeForAudience(options.Audience.Value().ToString())
               : _internal::StorageScope);
-      perRetryPolicies.emplace_back(
-          std::make_unique<Azure::Core::Http::Policies::_internal::BearerTokenAuthenticationPolicy>(
-              credential, tokenContext));
+      pipelineOptions.TokenAuthPolicy = std::make_unique<
+          Azure::Core::Http::Policies::_internal::BearerTokenAuthenticationPolicy>(
+          credential, tokenContext);
     }
-    perOperationPolicies.emplace_back(
-        std::make_unique<_internal::StorageServiceVersionPolicy>(newOptions.ApiVersion));
+
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        newOptions,
-        _internal::FileServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   ShareDirectoryClient::ShareDirectoryClient(
       const std::string& shareDirectoryUrl,
       const ShareClientOptions& options)
-      : m_shareDirectoryUrl(shareDirectoryUrl), m_allowTrailingDot(options.AllowTrailingDot),
-        m_allowSourceTrailingDot(options.AllowSourceTrailingDot),
-        m_shareTokenIntent(options.ShareTokenIntent),
-        m_uploadValidationOptions(options.UploadValidationOptions),
-        m_downloadValidationOptions(options.DownloadValidationOptions)
+      : m_shareDirectoryUrl(shareDirectoryUrl)
   {
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
-    std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
-    perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
-    perOperationPolicies.emplace_back(
-        std::make_unique<_internal::StorageServiceVersionPolicy>(options.ApiVersion));
+    m_fileId = _detail::GetFileIdFromUrl(m_shareDirectoryUrl);
+    m_clientConfiguration.AllowTrailingDot = options.AllowTrailingDot;
+    m_clientConfiguration.AllowSourceTrailingDot = options.AllowSourceTrailingDot;
+    m_clientConfiguration.ShareTokenIntent = options.ShareTokenIntent;
+    m_clientConfiguration.UploadValidationOptions = options.UploadValidationOptions;
+    m_clientConfiguration.DownloadValidationOptions = options.DownloadValidationOptions;
+
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::FileServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_shareDirectoryUrl.GetHost();
+    pipelineOptions.ApiVersion = options.ApiVersion;
+
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        options,
-        _internal::FileServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   ShareDirectoryClient ShareDirectoryClient::GetSubdirectoryClient(
       const std::string& subdirectoryName) const
   {
+    _detail::AssertPathAddressed(m_fileId, "GetSubdirectoryClient");
     auto builder = m_shareDirectoryUrl;
     builder.AppendPath(_internal::UrlEncodePath(subdirectoryName));
-    ShareDirectoryClient subdirectoryClient(builder, m_pipeline);
-    subdirectoryClient.m_allowTrailingDot = m_allowTrailingDot;
-    subdirectoryClient.m_allowSourceTrailingDot = m_allowSourceTrailingDot;
-    subdirectoryClient.m_shareTokenIntent = m_shareTokenIntent;
-    subdirectoryClient.m_uploadValidationOptions = m_uploadValidationOptions;
-    subdirectoryClient.m_downloadValidationOptions = m_downloadValidationOptions;
-    return subdirectoryClient;
+    return ShareDirectoryClient(builder, m_pipeline, m_clientConfiguration);
   }
 
   ShareFileClient ShareDirectoryClient::GetFileClient(const std::string& fileName) const
   {
+    _detail::AssertPathAddressed(m_fileId, "GetFileClient");
     auto builder = m_shareDirectoryUrl;
     builder.AppendPath(_internal::UrlEncodePath(fileName));
-    ShareFileClient fileClient(builder, m_pipeline);
-    fileClient.m_allowTrailingDot = m_allowTrailingDot;
-    fileClient.m_allowSourceTrailingDot = m_allowSourceTrailingDot;
-    fileClient.m_shareTokenIntent = m_shareTokenIntent;
-    fileClient.m_uploadValidationOptions = m_uploadValidationOptions;
-    fileClient.m_downloadValidationOptions = m_downloadValidationOptions;
-    return fileClient;
+    return ShareFileClient(builder, m_pipeline, m_clientConfiguration);
   }
 
   ShareDirectoryClient ShareDirectoryClient::WithShareSnapshot(
@@ -171,6 +168,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const CreateDirectoryOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "Create");
     auto protocolLayerOptions = _detail::DirectoryClient::CreateDirectoryOptions();
     protocolLayerOptions.Metadata
         = std::map<std::string, std::string>(options.Metadata.begin(), options.Metadata.end());
@@ -202,8 +200,8 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       protocolLayerOptions.FilePermissionKey = options.SmbProperties.PermissionKey;
     }
 
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     protocolLayerOptions.FilePermissionFormat = options.DirectoryPermissionFormat;
     if (options.PosixProperties.FileMode.HasValue())
     {
@@ -238,6 +236,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const Azure::Core::Context& context) const
 
   {
+    _detail::AssertPathAddressed(m_fileId, "CreateIfNotExists");
     try
     {
       return Create(options, context);
@@ -260,6 +259,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const RenameFileOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "RenameFile");
     auto sourceFileUrl = m_shareDirectoryUrl;
     sourceFileUrl.AppendPath(_internal::UrlEncodePath(fileName));
 
@@ -301,21 +301,16 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     {
       protocolLayerOptions.FilePermissionKey = options.SmbProperties.PermissionKey;
     }
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.AllowSourceTrailingDot = m_allowSourceTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.AllowSourceTrailingDot = m_clientConfiguration.AllowSourceTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     protocolLayerOptions.FileContentType = options.ContentType;
     protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
 
     auto response = _detail::FileClient::Rename(
         *m_pipeline, destinationFileUrl, protocolLayerOptions, context);
 
-    auto renamedFileClient = ShareFileClient(destinationFileUrl, m_pipeline);
-    renamedFileClient.m_allowTrailingDot = m_allowTrailingDot;
-    renamedFileClient.m_allowSourceTrailingDot = m_allowSourceTrailingDot;
-    renamedFileClient.m_shareTokenIntent = m_shareTokenIntent;
-    renamedFileClient.m_uploadValidationOptions = m_uploadValidationOptions;
-    renamedFileClient.m_downloadValidationOptions = m_downloadValidationOptions;
+    auto renamedFileClient = ShareFileClient(destinationFileUrl, m_pipeline, m_clientConfiguration);
     return Azure::Response<ShareFileClient>(
         std::move(renamedFileClient), std::move(response.RawResponse));
   }
@@ -326,6 +321,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const RenameDirectoryOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "RenameSubdirectory");
     auto sourceDirectoryUrl = m_shareDirectoryUrl;
     sourceDirectoryUrl.AppendPath(_internal::UrlEncodePath(subdirectoryName));
 
@@ -367,20 +363,16 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     {
       protocolLayerOptions.FilePermissionKey = options.SmbProperties.PermissionKey;
     }
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.AllowSourceTrailingDot = m_allowSourceTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.AllowSourceTrailingDot = m_clientConfiguration.AllowSourceTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
 
     auto response = _detail::DirectoryClient::Rename(
         *m_pipeline, destinationDirectoryUrl, protocolLayerOptions, context);
 
-    auto renamedSubdirectoryClient = ShareDirectoryClient(destinationDirectoryUrl, m_pipeline);
-    renamedSubdirectoryClient.m_allowTrailingDot = m_allowTrailingDot;
-    renamedSubdirectoryClient.m_allowSourceTrailingDot = m_allowSourceTrailingDot;
-    renamedSubdirectoryClient.m_shareTokenIntent = m_shareTokenIntent;
-    renamedSubdirectoryClient.m_uploadValidationOptions = m_uploadValidationOptions;
-    renamedSubdirectoryClient.m_downloadValidationOptions = m_downloadValidationOptions;
+    auto renamedSubdirectoryClient
+        = ShareDirectoryClient(destinationDirectoryUrl, m_pipeline, m_clientConfiguration);
     return Azure::Response<ShareDirectoryClient>(
         std::move(renamedSubdirectoryClient), std::move(response.RawResponse));
   }
@@ -389,10 +381,11 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const DeleteDirectoryOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "Delete");
     (void)options;
     auto protocolLayerOptions = _detail::DirectoryClient::DeleteDirectoryOptions();
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     auto result = _detail::DirectoryClient::Delete(
         *m_pipeline, m_shareDirectoryUrl, protocolLayerOptions, context);
     Models::DeleteDirectoryResult ret;
@@ -405,6 +398,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const DeleteDirectoryOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "DeleteIfExists");
     try
     {
       return Delete(options, context);
@@ -429,8 +423,8 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
   {
     (void)options;
     auto protocolLayerOptions = _detail::DirectoryClient::GetDirectoryPropertiesOptions();
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     auto response = _detail::DirectoryClient::GetProperties(
         *m_pipeline, m_shareDirectoryUrl, protocolLayerOptions, context);
     Models::DirectoryProperties ret;
@@ -447,6 +441,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     ret.PosixProperties.Owner = std::move(response.Value.Owner);
     ret.PosixProperties.Group = std::move(response.Value.Group);
     ret.PosixProperties.NfsFileType = std::move(response.Value.NfsFileType);
+    ret.FileName = std::move(response.Value.FileName);
     return Azure::Response<Models::DirectoryProperties>(
         std::move(ret), std::move(response.RawResponse));
   }
@@ -456,6 +451,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const SetDirectoryPropertiesOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "SetProperties");
     auto protocolLayerOptions = _detail::DirectoryClient::SetDirectoryPropertiesOptions();
     protocolLayerOptions.FileAttributes = smbProperties.Attributes.ToString();
     if (smbProperties.CreatedOn.HasValue())
@@ -481,8 +477,8 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     {
       protocolLayerOptions.FilePermissionKey = smbProperties.PermissionKey;
     }
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     protocolLayerOptions.FilePermissionFormat = options.FilePermissionFormat;
     if (options.PosixProperties.FileMode.HasValue())
     {
@@ -513,12 +509,13 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const SetDirectoryMetadataOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "SetMetadata");
     (void)options;
     auto protocolLayerOptions = _detail::DirectoryClient::SetDirectoryMetadataOptions();
     protocolLayerOptions.Metadata
         = std::map<std::string, std::string>(metadata.begin(), metadata.end());
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     return _detail::DirectoryClient::SetMetadata(
         *m_pipeline, m_shareDirectoryUrl, protocolLayerOptions, context);
   }
@@ -527,6 +524,7 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const ListFilesAndDirectoriesOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "ListFilesAndDirectories");
     auto protocolLayerOptions
         = _detail::DirectoryClient::ListDirectoryFilesAndDirectoriesSegmentOptions();
     protocolLayerOptions.Prefix = options.Prefix;
@@ -534,8 +532,8 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     protocolLayerOptions.MaxResults = options.PageSizeHint;
     protocolLayerOptions.Include = options.Include;
     protocolLayerOptions.IncludeExtendedInfo = options.IncludeExtendedInfo;
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     auto response = _detail::DirectoryClient::ListFilesAndDirectoriesSegment(
         *m_pipeline, m_shareDirectoryUrl, protocolLayerOptions, context);
 
@@ -602,12 +600,13 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const ListDirectoryHandlesOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "ListHandles");
     auto protocolLayerOptions = _detail::DirectoryClient::ListDirectoryHandlesOptions();
     protocolLayerOptions.Marker = options.ContinuationToken;
     protocolLayerOptions.MaxResults = options.PageSizeHint;
     protocolLayerOptions.Recursive = options.Recursive;
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     auto response = _detail::DirectoryClient::ListHandles(
         *m_pipeline, m_shareDirectoryUrl, protocolLayerOptions, context);
 
@@ -661,11 +660,12 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const ForceCloseDirectoryHandleOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "ForceCloseHandle");
     (void)options;
     auto protocolLayerOptions = _detail::DirectoryClient::ForceDirectoryCloseHandlesOptions();
     protocolLayerOptions.HandleId = handleId;
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     auto result = _detail::DirectoryClient::ForceCloseHandles(
         *m_pipeline, m_shareDirectoryUrl, protocolLayerOptions, context);
     Models::ForceCloseDirectoryHandleResult ret;
@@ -677,12 +677,13 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
       const ForceCloseAllDirectoryHandlesOptions& options,
       const Azure::Core::Context& context) const
   {
+    _detail::AssertPathAddressed(m_fileId, "ForceCloseAllHandles");
     auto protocolLayerOptions = _detail::DirectoryClient::ForceDirectoryCloseHandlesOptions();
     protocolLayerOptions.HandleId = FileAllHandles;
     protocolLayerOptions.Marker = options.ContinuationToken;
     protocolLayerOptions.Recursive = options.Recursive;
-    protocolLayerOptions.AllowTrailingDot = m_allowTrailingDot;
-    protocolLayerOptions.FileRequestIntent = m_shareTokenIntent;
+    protocolLayerOptions.AllowTrailingDot = m_clientConfiguration.AllowTrailingDot;
+    protocolLayerOptions.FileRequestIntent = m_clientConfiguration.ShareTokenIntent;
     auto response = _detail::DirectoryClient::ForceCloseHandles(
         *m_pipeline, m_shareDirectoryUrl, protocolLayerOptions, context);
 

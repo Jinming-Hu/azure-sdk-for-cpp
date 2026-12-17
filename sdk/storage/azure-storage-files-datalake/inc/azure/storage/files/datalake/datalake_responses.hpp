@@ -17,6 +17,7 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
   class DataLakeFileSystemClient;
   class DataLakePathClient;
   class DataLakeDirectoryClient;
+  class DataLakeFileClient;
 
   namespace Models {
 
@@ -553,6 +554,7 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     using UploadFileFromResult = Blobs::Models::UploadBlockBlobResult;
     using ScheduleFileDeletionResult = Blobs::Models::SetBlobExpiryResult;
     using CopyStatus = Blobs::Models::CopyStatus;
+    using DownloadHint = Blobs::Models::DownloadHint;
 
     /**
      * @brief Response type for #Azure::Storage::Files::DataLake::DataLakeFileClient::Query.
@@ -731,6 +733,11 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
        * The permissions of the file.
        */
       Azure::Nullable<std::string> Permissions;
+
+      /**
+       * @brief The service hint for locality-aware downloads.
+       */
+      Azure::Nullable<Models::DownloadHint> DownloadHint;
     };
 
     /**

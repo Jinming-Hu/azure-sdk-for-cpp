@@ -5,6 +5,7 @@
 
 #include "azure/core/amqp/internal/connection.hpp"
 
+#include "../../../models/private/error_impl.hpp"
 #include "../../../models/private/value_impl.hpp"
 #include "../network/private/transport_impl.hpp"
 #include "azure/core/amqp/internal/common/global_state.hpp"
@@ -102,6 +103,16 @@ void EnsureGlobalStateInitialized()
 
 namespace Azure { namespace Core { namespace Amqp { namespace _detail {
 
+  std::atomic<uint64_t> ConnectionImpl::s_nextInstanceId{1};
+
+  std::string ConnectionImpl::GetDiagnosticSummary() const
+  {
+    std::stringstream summary;
+    summary << "instance " << m_instanceId << ", host " << m_hostName << ":" << m_port << ", state "
+            << m_connectionState.load();
+    return summary.str();
+  }
+
   // Create a connection with an existing networking Transport.
   ConnectionImpl::ConnectionImpl(
       std::shared_ptr<Network::_detail::TransportImpl> transport,
@@ -148,6 +159,10 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
 
   ConnectionImpl::~ConnectionImpl()
   {
+    // Stop the refresh thread first. It uses this connection, so it must not be
+    // running while the connection is torn down.
+    StopTokenRefresh();
+
     std::unique_lock<LockType> lock(m_amqpMutex);
     if (m_openCount.load() != 0)
     {
@@ -164,6 +179,14 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     if (m_eventHandler)
     {
       m_eventHandler = nullptr;
+    }
+
+    // Unsubscribe before the handle goes away, so no callback can reach this
+    // object while it is being destroyed.
+    if (m_closeReceivedSubscription)
+    {
+      connection_unsubscribe_on_connection_close_received(m_closeReceivedSubscription);
+      m_closeReceivedSubscription = nullptr;
     }
 
     m_connection.reset();
@@ -188,6 +211,14 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         this,
         OnIOErrorFn,
         this));
+    m_closeReceivedSubscription = connection_subscribe_on_connection_close_received(
+        m_connection.get(), OnConnectionCloseReceivedFn, this);
+    if (m_closeReceivedSubscription == nullptr)
+    {
+      Log::Stream(Logger::Level::Warning)
+          << "Could not subscribe to the connection close event. A close that the service sends "
+             "will not name its reason.";
+    }
     if (m_options.EnableTrace)
     {
       connection_set_trace(m_connection.get(), m_options.EnableTrace);
@@ -319,6 +350,7 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
             ConnectionStateFromCONNECTION_STATE(oldState));
       }
     }
+    connection->SetState(ConnectionStateFromCONNECTION_STATE(newState));
     if (newState == CONNECTION_STATE_ERROR || newState == CONNECTION_STATE_END)
     {
       // When the connection transitions into the error or end state, it is no longer pollable.
@@ -328,7 +360,15 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
             << "Connection " << connection->m_containerId << " state changed to " << newState;
       }
     }
-    connection->SetState(ConnectionStateFromCONNECTION_STATE(newState));
+    // Nothing polls the connection after this point, so every operation that
+    // waits on it must come back with an error instead of waiting forever.
+    if (_detail::ConnectionStateEndsPendingOperations(connection->m_connectionState))
+    {
+      connection->m_pendingOperations.WakeAll(Models::_internal::AmqpError{
+          Models::_internal::AmqpErrorCondition::ConnectionForced,
+          "The connection closed while the operation was in flight.",
+          {}});
+    }
   }
 
   bool ConnectionImpl::OnNewEndpointFn(void* context, ENDPOINT_HANDLE newEndpoint)
@@ -348,11 +388,38 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     ConnectionImpl* cn = static_cast<ConnectionImpl*>(context);
     if (!cn->m_isClosing)
     {
+      // uAMQP gives this callback no error payload. The connection summary
+      // still distinguishes a local transport failure from a service CLOSE
+      // performative, which is reported by OnConnectionCloseReceivedFn.
+      Log::Stream(Logger::Level::Warning) << "Connection I/O error. " << cn->GetDiagnosticSummary()
+                                          << ". The transport provided no error details.";
       if (cn->m_eventHandler)
       {
         return cn->m_eventHandler->OnIOError(
             ConnectionFactory::CreateFromInternal(cn->shared_from_this()));
       }
+    }
+  }
+
+  // uAMQP has already moved the connection to the End state and closed the
+  // socket when it calls this. The error came from the CLOSE performative, and
+  // it is the only statement the service makes about why it ended the
+  // connection. A close that carries no error gives a null handle here.
+  void ConnectionImpl::OnConnectionCloseReceivedFn(void* context, ERROR_HANDLE error)
+  {
+    ConnectionImpl* connection = static_cast<ConnectionImpl*>(context);
+
+    Log::Stream logLine(Logger::Level::Warning);
+    logLine << "The service closed the connection. " << connection->GetDiagnosticSummary();
+    if (error)
+    {
+      auto const amqpError{Models::_detail::AmqpErrorFactory::FromImplementation(error)};
+      logLine << ", condition: " << amqpError.Condition.ToString()
+              << ", description: " << amqpError.Description;
+    }
+    else
+    {
+      logLine << ", and the close carried no error information.";
     }
   }
 
@@ -435,6 +502,10 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
       throw std::logic_error("Connection not opened.");
     }
 
+    // Stop the refresh thread before polling stops, because a CBS operation
+    // needs the connection to poll.
+    StopTokenRefresh();
+
     // Stop polling on this connection, we're shutting it down.
     EnableAsyncOperation(false);
 
@@ -462,6 +533,10 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
     {
       throw std::logic_error("Connection not opened.");
     }
+
+    // Stop the refresh thread before polling stops, because a CBS operation
+    // needs the connection to poll.
+    StopTokenRefresh();
 
     // Stop polling on this connection, we're shutting it down.
     EnableAsyncOperation(false);

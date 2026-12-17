@@ -32,6 +32,18 @@ namespace Azure { namespace Storage { namespace Blobs { namespace Models {
 
 namespace Azure { namespace Storage { namespace Test {
 
+  TEST(BlockBlobClientOptionsTest, DefaultTransferSizes)
+  {
+    Blobs::DownloadBlobToOptions downloadOptions;
+    EXPECT_EQ(
+        downloadOptions.TransferOptions.InitialChunkSize,
+        downloadOptions.TransferOptions.ChunkSize);
+    EXPECT_EQ(downloadOptions.TransferOptions.InitialChunkSize, 4_MB);
+
+    Blobs::UploadBlockBlobFromOptions uploadOptions;
+    EXPECT_EQ(uploadOptions.TransferOptions.SingleUploadThreshold, 4_MB);
+  }
+
   void BlockBlobClientTest::SetUp()
   {
     BlobContainerClientTest::SetUp();
@@ -492,7 +504,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_FALSE(blobItem.Details.IncrementalCopyDestinationSnapshot.HasValue());
   }
 
-  TEST_F(BlockBlobClientTest, OAuthCopyFromUri_SourceFileShare_PLAYBACKONLY_)
+  TEST_F(BlockBlobClientTest, OAuthCopyFromUri_SourceFileShare)
   {
     auto shareClientOptions = InitStorageClientOptions<Files::Shares::ShareClientOptions>();
     shareClientOptions.ShareTokenIntent = Files::Shares::Models::ShareTokenIntent::Backup;
@@ -1891,17 +1903,13 @@ namespace Azure { namespace Storage { namespace Test {
       }
     };
 
-    auto testDownloadToFile = [&](int concurrency,
+    auto testDownloadToFile = [&](std::string tempFilename,
+                                  int concurrency,
                                   int64_t downloadSize,
                                   Azure::Nullable<int64_t> offset = {},
                                   Azure::Nullable<int64_t> length = {},
                                   Azure::Nullable<int64_t> initialChunkSize = {},
                                   Azure::Nullable<int64_t> chunkSize = {}) {
-      std::string tempFilename = RandomString() + "file" + std::to_string(concurrency);
-      if (offset)
-      {
-        tempFilename.append(std::to_string(offset.Value()));
-      }
       std::vector<uint8_t> expectedData = blobContent;
       int64_t blobSize = blobContent.size();
       int64_t actualDownloadSize = (std::min)(downloadSize, blobSize);
@@ -1972,10 +1980,20 @@ namespace Azure { namespace Storage { namespace Test {
       {
         int64_t offset = RandomInt(0, blobContent.size() - 1);
         int64_t length = RandomInt(1, 64_KB);
+        std::string tempFilename
+            = RandomString() + "file" + std::to_string(c) + std::to_string(offset);
         futures.emplace_back(std::async(
             std::launch::async, testDownloadToBuffer, c, blobSize, offset, length, 8_KB, 4_KB));
         futures.emplace_back(std::async(
-            std::launch::async, testDownloadToFile, c, blobSize, offset, length, 4_KB, 7_KB));
+            std::launch::async,
+            testDownloadToFile,
+            std::move(tempFilename),
+            c,
+            blobSize,
+            offset,
+            length,
+            4_KB,
+            7_KB));
       }
 
       // buffer not big enough
@@ -2581,9 +2599,9 @@ namespace Azure { namespace Storage { namespace Test {
       {
         for (int i = 0; i < 4; ++i)
         {
-          futures.emplace_back(std::async(std::launch::async, [&, c, contentSize]() {
-            auto blobClient
-                = m_blobContainerClient->GetBlockBlobClient("structured_multi_" + RandomString());
+          const std::string blobName = "structured_multi_" + RandomString();
+          futures.emplace_back(std::async(std::launch::async, [&, c, contentSize, blobName]() {
+            auto blobClient = m_blobContainerClient->GetBlockBlobClient(blobName);
 
             Blobs::UploadBlockBlobFromOptions uploadOptions;
             uploadOptions.ValidationOptions = validationOptions;
@@ -2626,13 +2644,11 @@ namespace Azure { namespace Storage { namespace Test {
     }
   }
 
-  TEST_F(BlockBlobClientTest, DISABLED_StructuredMessageTest_Large)
+  TEST_F(BlockBlobClientTest, StructuredMessageTest_Large_LIVEONLY_)
   {
-    const size_t contentSize = 1ull * 1024 * 1024 * 1024 + 512;
+    const size_t contentSize = 64 * 1024 * 1024 + 512;
     auto content = RandomBuffer(contentSize);
     auto bodyStream = Azure::Core::IO::MemoryBodyStream(content.data(), content.size());
-    const std::string tempFileName = RandomString();
-    WriteFile(tempFileName, content);
     Blobs::TransferValidationOptions validationOptions;
     validationOptions.Algorithm = StorageChecksumAlgorithm::Crc64;
 
@@ -2691,5 +2707,92 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(blobItem.Details.AccessTier.Value(), Blobs::Models::AccessTier::Smart);
     EXPECT_TRUE(blobItem.Details.SmartAccessTier.HasValue());
     EXPECT_FALSE(blobItem.Details.SmartAccessTier.Value().ToString().empty());
+
+    auto ret2 = blobClient.Download().Value;
+    EXPECT_TRUE(ret2.Details.AccessTier.HasValue());
+    EXPECT_FALSE(ret2.Details.AccessTier.Value().ToString().empty());
+    EXPECT_EQ(ret2.Details.AccessTier.Value(), Blobs::Models::AccessTier::Smart);
+    EXPECT_TRUE(ret2.Details.SmartAccessTier.HasValue());
+    EXPECT_FALSE(ret2.Details.SmartAccessTier.Value().ToString().empty());
+    EXPECT_TRUE(ret2.Details.AccessTierChangedOn.HasValue());
+  }
+  TEST_F(BlobContainerClientTest, ResponseTransactionalContentHashesBlockBlob)
+  {
+    auto blobClient = m_blobContainerClient->GetBlockBlobClient(RandomString());
+
+    const std::vector<uint8_t> blobContent = RandomBuffer(static_cast<size_t>(512));
+    const std::vector<uint8_t> contentMd5
+        = Azure::Core::Cryptography::Md5Hash().Final(blobContent.data(), blobContent.size());
+    const std::vector<uint8_t> contentCrc64
+        = Azure::Storage::Crc64Hash().Final(blobContent.data(), blobContent.size());
+
+    {
+      auto stream = Azure::Core::IO::MemoryBodyStream(blobContent.data(), blobContent.size());
+      Blobs::UploadBlockBlobOptions options;
+      options.TransactionalContentHash = ContentHash();
+      options.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Md5;
+      options.TransactionalContentHash.Value().Value = contentMd5;
+      auto result = blobClient.Upload(stream, options).Value;
+      ASSERT_TRUE(result.TransactionalContentHash.HasValue());
+      EXPECT_EQ(result.TransactionalContentHash.Value().Algorithm, HashAlgorithm::Md5);
+      EXPECT_EQ(result.TransactionalContentHash.Value().Value, contentMd5);
+      ASSERT_TRUE(result.AdditionalTransactionalContentHash.HasValue());
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Algorithm, HashAlgorithm::Crc64);
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Value, contentCrc64);
+    }
+
+    {
+      auto stream = Azure::Core::IO::MemoryBodyStream(blobContent.data(), blobContent.size());
+      const std::string blockId = Base64EncodeText("0");
+      Blobs::StageBlockOptions options;
+      options.TransactionalContentHash = ContentHash();
+      options.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Md5;
+      options.TransactionalContentHash.Value().Value = contentMd5;
+      auto result = blobClient.StageBlock(blockId, stream, options).Value;
+      ASSERT_TRUE(result.TransactionalContentHash.HasValue());
+      EXPECT_EQ(result.TransactionalContentHash.Value().Algorithm, HashAlgorithm::Md5);
+      EXPECT_EQ(result.TransactionalContentHash.Value().Value, contentMd5);
+      ASSERT_TRUE(result.AdditionalTransactionalContentHash.HasValue());
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Algorithm, HashAlgorithm::Crc64);
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Value, contentCrc64);
+    }
+
+    {
+      const auto sourceBlobClient = blobClient;
+
+      auto destBlobClient = m_blobContainerClient->GetBlockBlobClient(RandomString());
+      const std::string blockId = Base64EncodeText("0");
+      Blobs::StageBlockFromUriOptions options;
+      options.TransactionalContentHash = ContentHash();
+      options.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Md5;
+      options.TransactionalContentHash.Value().Value = contentMd5;
+      auto result
+          = destBlobClient.StageBlockFromUri(blockId, sourceBlobClient.GetUrl() + GetSas(), options)
+                .Value;
+      ASSERT_TRUE(result.TransactionalContentHash.HasValue());
+      EXPECT_EQ(result.TransactionalContentHash.Value().Algorithm, HashAlgorithm::Md5);
+      EXPECT_EQ(result.TransactionalContentHash.Value().Value, contentMd5);
+      ASSERT_TRUE(result.AdditionalTransactionalContentHash.HasValue());
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Algorithm, HashAlgorithm::Crc64);
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Value, contentCrc64);
+    }
+
+    {
+      const auto sourceBlobClient = blobClient;
+
+      auto destBlobClient = m_blobContainerClient->GetBlockBlobClient(RandomString());
+      Blobs::UploadBlockBlobFromUriOptions options;
+      options.TransactionalContentHash = ContentHash();
+      options.TransactionalContentHash.Value().Algorithm = HashAlgorithm::Md5;
+      options.TransactionalContentHash.Value().Value = contentMd5;
+      auto result
+          = destBlobClient.UploadFromUri(sourceBlobClient.GetUrl() + GetSas(), options).Value;
+      ASSERT_TRUE(result.TransactionalContentHash.HasValue());
+      EXPECT_EQ(result.TransactionalContentHash.Value().Algorithm, HashAlgorithm::Md5);
+      EXPECT_EQ(result.TransactionalContentHash.Value().Value, contentMd5);
+      ASSERT_TRUE(result.AdditionalTransactionalContentHash.HasValue());
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Algorithm, HashAlgorithm::Crc64);
+      EXPECT_EQ(result.AdditionalTransactionalContentHash.Value().Value, contentCrc64);
+    }
   }
 }}} // namespace Azure::Storage::Test

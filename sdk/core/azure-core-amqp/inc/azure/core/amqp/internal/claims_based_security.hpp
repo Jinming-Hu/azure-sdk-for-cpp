@@ -7,6 +7,9 @@
 
 #include <azure/core/context.hpp>
 
+#include <stdexcept>
+#include <string>
+
 namespace Azure { namespace Core { namespace Amqp { namespace _detail {
   class ClaimsBasedSecurityImpl;
 
@@ -30,6 +33,26 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
   };
   std::ostream& operator<<(std::ostream& os, CbsOpenResult operationResult);
 
+  /** @brief Thrown when the $cbs management client could not be opened.
+   *
+   * The three failures need different handling and cannot be told apart from the message text:
+   * `Error` reached the transport and may be treated as transient, while `Cancelled` is the
+   * caller's own cancellation or deadline and `Invalid` is a state error - retrying either is
+   * wrong.
+   *
+   * Derives from `std::runtime_error` with the same message, so existing handlers keep working.
+   */
+  class CbsOpenFailedException final : public std::runtime_error {
+  public:
+    CbsOpenFailedException(CbsOpenResult result, std::string const& what)
+        : std::runtime_error(what), Result(result)
+    {
+    }
+
+    /** @brief The result reported by the failed open. */
+    CbsOpenResult Result;
+  };
+
   enum class CbsTokenType
   {
     Invalid,
@@ -41,7 +64,8 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
   /** @brief Implementation of AMQP 1.0 Claims-based Security (CBS) protocol.
    *
    * This class allows AMQP clients to implement the CBS protocol for authentication and
-   * authorization: https://docs.oasis-open.org/amqp/amqp-cbs/v1.0/csd01/amqp-cbs-v1.0-csd01.html
+   * authorization. It sends a `put-token` request to the `$cbs` node and reads the `status-code`
+   * and the `status-description` fields of the reply.
    *
    * The ServiceBus and EventHubs services use this protocol to authenticate and authorize clients.
    * See [ServiceBus Claims-based

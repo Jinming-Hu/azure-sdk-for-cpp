@@ -92,6 +92,20 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     ShareDirectoryClient GetRootDirectoryClient() const;
 
     /**
+     * @brief Creates a file client that addresses a file by its file ID.
+     * @param fileId The file ID of the file.
+     * @return A client that addresses the file by its file ID.
+     */
+    ShareFileClient GetFileClientByFileId(const std::string& fileId) const;
+
+    /**
+     * @brief Creates a directory client that addresses a directory by its file ID.
+     * @param fileId The file ID of the directory.
+     * @return A client that addresses the directory by its file ID.
+     */
+    ShareDirectoryClient GetDirectoryClientByFileId(const std::string& fileId) const;
+
+    /**
      * @brief Creates the file share.
      * @param options Optional parameters to create this file share.
      * @param context Context for cancelling long running operations.
@@ -245,18 +259,14 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
   private:
     Azure::Core::Url m_shareUrl;
     std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> m_pipeline;
-    Nullable<bool> m_allowTrailingDot;
-    Nullable<bool> m_allowSourceTrailingDot;
-    Nullable<Models::ShareTokenIntent> m_shareTokenIntent;
-    /** @brief Upload TransferValidationOptions */
-    Azure::Nullable<TransferValidationOptions> m_uploadValidationOptions;
-    /** @brief Download TransferValidationOptions */
-    Azure::Nullable<TransferValidationOptions> m_downloadValidationOptions;
+    _detail::ShareClientConfiguration m_clientConfiguration;
 
     explicit ShareClient(
         Azure::Core::Url shareUrl,
-        std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> pipeline)
-        : m_shareUrl(std::move(shareUrl)), m_pipeline(std::move(pipeline))
+        std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> pipeline,
+        _detail::ShareClientConfiguration clientConfiguration)
+        : m_shareUrl(std::move(shareUrl)), m_pipeline(std::move(pipeline)),
+          m_clientConfiguration(std::move(clientConfiguration))
     {
     }
     friend class ShareLeaseClient;

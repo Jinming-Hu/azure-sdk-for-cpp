@@ -78,6 +78,13 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
     std::string GetUrl() const { return m_shareFileUrl.GetAbsoluteUrl(); }
 
     /**
+     * @brief Gets the file ID when this client addresses a file by ID.
+     *
+     * @return The file ID, or an empty string when this client addresses a file by path.
+     */
+    std::string GetFileId() const;
+
+    /**
      * @brief Initializes a new instance of the ShareFileClient class with an identical URL
      * source but the specified share snapshot timestamp.
      *
@@ -328,6 +335,36 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
         const Azure::Core::Context& context = Azure::Core::Context()) const;
 
     /**
+     * @brief Gets the list of valid ranges from the file within specified range, returning a
+     * pageable response.
+     *
+     * @note This is the pageable variant of #GetRangeList.
+     *
+     * @param options Optional parameters to get the range list of this file.
+     * @param context Context for cancelling long running operations.
+     * @return GetFileRangeListPagedResponse describing the valid ranges within the file.
+     */
+    GetFileRangeListPagedResponse GetAllRangeList(
+        const GetFileRangeListOptions& options = GetFileRangeListOptions(),
+        const Azure::Core::Context& context = Azure::Core::Context()) const;
+
+    /**
+     * @brief Gets the list of valid ranges from the file within specified range that have changed
+     * since previousShareSnapshot was taken, returning a pageable response.
+     *
+     * @note This is the pageable variant of #GetRangeListDiff.
+     *
+     * @param previousShareSnapshot Specifies the previous snapshot.
+     * @param options Optional parameters to get the range list of this file.
+     * @param context Context for cancelling long running operations.
+     * @return GetFileRangeListPagedResponse describing the changed ranges within the file.
+     */
+    GetFileRangeListPagedResponse GetAllRangeListDiff(
+        std::string previousShareSnapshot,
+        const GetFileRangeListOptions& options = GetFileRangeListOptions(),
+        const Azure::Core::Context& context = Azure::Core::Context()) const;
+
+    /**
      * @brief Returns a sequence of the open handles on a directory or a file. Enumerating the
      * handles may make multiple requests to the service while fetching all the values.
      * @param options Optional parameters to list this file's open handles.
@@ -416,23 +453,26 @@ namespace Azure { namespace Storage { namespace Files { namespace Shares {
         const CreateHardLinkOptions& options = CreateHardLinkOptions(),
         const Azure::Core::Context& context = Azure::Core::Context()) const;
 
+    /**
+     * @brief Returns the hard links and properties of a file addressed by file ID.
+     * @param options Optional parameters for getting the file links.
+     * @param context Context for cancelling the operation.
+     * @return The file properties and hard links.
+     */
+    Azure::Response<Models::GetFileLinksResult> GetFileLinks(
+        const GetFileLinksOptions& options = GetFileLinksOptions(),
+        const Azure::Core::Context& context = Azure::Core::Context()) const;
+
   private:
     Azure::Core::Url m_shareFileUrl;
+    Azure::Nullable<std::string> m_fileId;
     std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> m_pipeline;
-    Nullable<bool> m_allowTrailingDot;
-    Nullable<bool> m_allowSourceTrailingDot;
-    Nullable<Models::ShareTokenIntent> m_shareTokenIntent;
-    /** @brief Upload TransferValidationOptions */
-    Azure::Nullable<TransferValidationOptions> m_uploadValidationOptions;
-    /** @brief Download TransferValidationOptions */
-    Azure::Nullable<TransferValidationOptions> m_downloadValidationOptions;
+    _detail::ShareClientConfiguration m_clientConfiguration;
 
     explicit ShareFileClient(
         Azure::Core::Url shareFileUrl,
-        std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> pipeline)
-        : m_shareFileUrl(std::move(shareFileUrl)), m_pipeline(std::move(pipeline))
-    {
-    }
+        std::shared_ptr<Azure::Core::Http::_internal::HttpPipeline> pipeline,
+        _detail::ShareClientConfiguration clientConfiguration);
 
     friend class ShareClient;
     friend class ShareDirectoryClient;

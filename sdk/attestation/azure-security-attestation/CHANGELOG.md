@@ -4,9 +4,17 @@
 
 ### Features Added
 
+- Added Pluton attestation support (requires API version `2026-03-11-preview`; not supported with the default API version):
+  - `AttestationClient::AttestPluton` method. Set `AttestationClientOptions::ApiVersion` to `2026-03-11-preview`.
+  - `AttestationType::Pluton` attestation type for the attestation policy APIs. Set `AttestationAdministrationClientOptions::ApiVersion` to `2026-03-11-preview`.
+  - `PlutonAttestationResult` model type.
+  - `AttestPlutonOptions` options type.
+
 ### Breaking Changes
 
 ### Bugs Fixed
+
+- Fix build with OpenSSL 4.0. (A community contribution, courtesy of _[toabctl](https://github.com/toabctl)_)
 
 ### Other Changes
 
@@ -17,6 +25,7 @@
 Thank you to our developer community members who helped to make Azure Security Attestation better with their contributions to this release:
 
 - hoyhoy _([GitHub](https://github.com/hoyhoy))_
+- Thomas Bechtold _([GitHub](https://github.com/toabctl))_
 
 ## 1.1.0 (2023-02-07)
 

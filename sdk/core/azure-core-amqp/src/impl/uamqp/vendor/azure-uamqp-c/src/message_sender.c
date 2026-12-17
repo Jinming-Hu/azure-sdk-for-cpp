@@ -715,7 +715,14 @@ static SEND_ONE_MESSAGE_RESULT send_one_message(MESSAGE_SENDER_INSTANCE* message
                     transfer_async_operation = link_transfer_async(message_sender->link, message_format, &payload, 1, on_delivery_settled, pending_send, &link_transfer_error, message_with_callback->timeout);
                     if (transfer_async_operation == NULL)
                     {
-                        if (link_transfer_error == LINK_TRANSFER_BUSY)
+                        if (!is_message_in_queue(message_sender, pending_send))
+                        {
+                            /* The link already settled, completed and removed this send, e.g. when the
+                            connection ended while sending it. Report it like a send settled in-line. */
+                            LogError("Link transfer failed after the send was completed");
+                            result = SEND_ONE_MESSAGE_OK;
+                        }
+                        else if (link_transfer_error == LINK_TRANSFER_BUSY)
                         {
                             message_with_callback->message_send_state = MESSAGE_SEND_STATE_NOT_SENT;
                             result = SEND_ONE_MESSAGE_BUSY;
@@ -857,16 +864,36 @@ static void indicate_all_messages_as_error(MESSAGE_SENDER_INSTANCE* message_send
     for (i = 0; i < message_sender->message_count; i++)
     {
         MESSAGE_WITH_CALLBACK* message_with_callback = GET_ASYNC_OPERATION_CONTEXT(MESSAGE_WITH_CALLBACK, message_sender->messages[i]);
-        if (message_with_callback->on_message_send_complete != NULL)
+        bool can_destroy_message = true;
+
+        if (message_with_callback->transfer_async_operation != NULL)
         {
-            message_with_callback->on_message_send_complete(message_with_callback->context, MESSAGE_SEND_ERROR, NULL);
+            if (link_transfer_async_cancel(message_sender->link, message_with_callback->transfer_async_operation) != 0)
+            {
+                LogError("Cannot cancel pending message transfer");
+                // Retain the callback state because the delivery still owns a pointer to it.
+                message_with_callback->on_message_send_complete = NULL;
+                can_destroy_message = false;
+            }
+            else
+            {
+                message_with_callback->transfer_async_operation = NULL;
+            }
         }
 
-        if (message_with_callback->message != NULL)
+        if (can_destroy_message)
         {
-            message_destroy(message_with_callback->message);
+            if (message_with_callback->on_message_send_complete != NULL)
+            {
+                message_with_callback->on_message_send_complete(message_with_callback->context, MESSAGE_SEND_ERROR, NULL);
+            }
+
+            if (message_with_callback->message != NULL)
+            {
+                message_destroy(message_with_callback->message);
+            }
+            async_operation_destroy(message_sender->messages[i]);
         }
-        async_operation_destroy(message_sender->messages[i]);
     }
 
     if (message_sender->messages != NULL)

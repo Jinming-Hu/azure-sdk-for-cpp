@@ -26,6 +26,18 @@ namespace Azure { namespace Storage { namespace Blobs { namespace Models {
 
 namespace Azure { namespace Storage { namespace Test {
 
+  TEST(DataLakeFileClientOptionsTest, DefaultTransferSizes)
+  {
+    Files::DataLake::DownloadFileToOptions downloadOptions;
+    EXPECT_EQ(
+        downloadOptions.TransferOptions.InitialChunkSize,
+        downloadOptions.TransferOptions.ChunkSize);
+    EXPECT_EQ(downloadOptions.TransferOptions.InitialChunkSize, 4_MB);
+
+    Files::DataLake::UploadFileFromOptions uploadOptions;
+    EXPECT_EQ(uploadOptions.TransferOptions.SingleUploadThreshold, 4_MB);
+  }
+
   void DataLakeFileClientTest::SetUp()
   {
     DataLakeFileSystemClientTest::SetUp();
@@ -820,7 +832,9 @@ namespace Azure { namespace Storage { namespace Test {
   {
     auto fileClient = *m_fileClient;
     const auto blobContent = RandomBuffer(static_cast<size_t>(8_MB));
-    fileClient.UploadFrom(blobContent.data(), blobContent.size());
+    Files::DataLake::UploadFileFromOptions uploadOptions;
+    uploadOptions.TransferOptions.SingleUploadThreshold = blobContent.size();
+    fileClient.UploadFrom(blobContent.data(), blobContent.size(), uploadOptions);
 
     auto testDownloadToBuffer = [&](int concurrency,
                                     int64_t downloadSize,
@@ -893,17 +907,13 @@ namespace Azure { namespace Storage { namespace Test {
       }
     };
 
-    auto testDownloadToFile = [&](int concurrency,
+    auto testDownloadToFile = [&](std::string tempFilename,
+                                  int concurrency,
                                   int64_t downloadSize,
                                   Azure::Nullable<int64_t> offset = {},
                                   Azure::Nullable<int64_t> length = {},
                                   Azure::Nullable<int64_t> initialChunkSize = {},
                                   Azure::Nullable<int64_t> chunkSize = {}) {
-      std::string tempFilename = RandomString() + "file" + std::to_string(concurrency);
-      if (offset)
-      {
-        tempFilename.append(std::to_string(offset.Value()));
-      }
       std::vector<uint8_t> expectedData = blobContent;
       int64_t blobSize = blobContent.size();
       int64_t actualDownloadSize = (std::min)(downloadSize, blobSize);
@@ -974,10 +984,20 @@ namespace Azure { namespace Storage { namespace Test {
       {
         int64_t offset = RandomInt(0, blobContent.size() - 1);
         int64_t length = RandomInt(1, 64_KB);
+        std::string tempFilename
+            = RandomString() + "file" + std::to_string(c) + std::to_string(offset);
         futures.emplace_back(std::async(
             std::launch::async, testDownloadToBuffer, c, blobSize, offset, length, 8_KB, 4_KB));
         futures.emplace_back(std::async(
-            std::launch::async, testDownloadToFile, c, blobSize, offset, length, 4_KB, 7_KB));
+            std::launch::async,
+            testDownloadToFile,
+            std::move(tempFilename),
+            c,
+            blobSize,
+            offset,
+            length,
+            4_KB,
+            7_KB));
       }
 
       // buffer not big enough

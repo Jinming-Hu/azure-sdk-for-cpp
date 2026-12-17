@@ -5,6 +5,7 @@
 
 #include "azure/storage/blobs/blob_batch.hpp"
 #include "private/package_version.hpp"
+#include "private/session_authentication_policy.hpp"
 
 #include <azure/core/http/policies/policy.hpp>
 #include <azure/storage/common/crypt.hpp>
@@ -12,6 +13,7 @@
 #include <azure/storage/common/internal/shared_key_policy.hpp>
 #include <azure/storage/common/internal/storage_bearer_token_auth.hpp>
 #include <azure/storage/common/internal/storage_per_retry_policy.hpp>
+#include <azure/storage/common/internal/storage_pipeline.hpp>
 #include <azure/storage/common/internal/storage_service_version_policy.hpp>
 #include <azure/storage/common/internal/storage_switch_to_secondary_policy.hpp>
 #include <azure/storage/common/storage_common.hpp>
@@ -58,14 +60,19 @@ namespace Azure { namespace Storage { namespace Blobs {
         = _detail::ConstructBatchRequestPolicy(perRetryPolicies, perOperationPolicies, newOptions);
 
     m_batchSubrequestPipeline
-        = _detail::ConstructBatchSubrequestPolicy(nullptr, std::move(sharedKeyPolicy), options);
+        = _detail::ConstructBatchSubrequestPolicy(nullptr, sharedKeyPolicy->Clone(), options);
+
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::BlobServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_serviceUrl.GetHost();
+    pipelineOptions.SecondaryHost = options.SecondaryHostForRetryReads;
+    pipelineOptions.ApiVersion = options.ApiVersion;
+    pipelineOptions.AddDataLocalityPolicy = true;
+    pipelineOptions.SharedKeyAuthPolicy = std::move(sharedKeyPolicy);
 
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        newOptions,
-        _internal::BlobServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   BlobServiceClient::BlobServiceClient(
@@ -80,8 +87,8 @@ namespace Azure { namespace Storage { namespace Blobs {
         m_serviceUrl.GetHost(), options.SecondaryHostForRetryReads));
     perRetryPolicies.emplace_back(std::make_unique<_internal::StoragePerRetryPolicy>());
     std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy> tokenAuthPolicy;
+    Azure::Core::Credentials::TokenRequestContext tokenContext;
     {
-      Azure::Core::Credentials::TokenRequestContext tokenContext;
       tokenContext.Scopes.emplace_back(
           options.Audience.HasValue()
               ? _internal::GetDefaultScopeForAudience(options.Audience.Value().ToString())
@@ -97,24 +104,34 @@ namespace Azure { namespace Storage { namespace Blobs {
         = _detail::ConstructBatchRequestPolicy(perRetryPolicies, perOperationPolicies, options);
 
     m_batchSubrequestPipeline
-        = _detail::ConstructBatchSubrequestPolicy(std::move(tokenAuthPolicy), nullptr, options);
+        = _detail::ConstructBatchSubrequestPolicy(tokenAuthPolicy->Clone(), nullptr, options);
+
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::BlobServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_serviceUrl.GetHost();
+    pipelineOptions.SecondaryHost = options.SecondaryHostForRetryReads;
+    pipelineOptions.ApiVersion = options.ApiVersion;
+    pipelineOptions.AddDataLocalityPolicy = true;
+    auto authPolicies = _detail::CreateTokenAuthenticationPolicies(
+        serviceUrl, credential, tokenContext, options.EnableTenantDiscovery, options);
+    pipelineOptions.TokenAuthPolicy = std::move(authPolicies.TokenAuthPolicy);
+    pipelineOptions.SharedKeyAuthPolicy = std::move(authPolicies.FinalAuthPolicy);
 
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        options,
-        _internal::BlobServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   BlobServiceClient::BlobServiceClient(
       const std::string& serviceUrl,
       const BlobClientOptions& options)
-      : m_serviceUrl(serviceUrl), m_customerProvidedKey(options.CustomerProvidedKey),
-        m_encryptionScope(options.EncryptionScope),
-        m_uploadValidationOptions(options.UploadValidationOptions),
-        m_downloadValidationOptions(options.DownloadValidationOptions)
+      : m_serviceUrl(serviceUrl)
   {
+    m_clientConfiguration.CustomerProvidedKey = options.CustomerProvidedKey;
+    m_clientConfiguration.EncryptionScope = options.EncryptionScope;
+    m_clientConfiguration.UploadValidationOptions = options.UploadValidationOptions;
+    m_clientConfiguration.DownloadValidationOptions = options.DownloadValidationOptions;
+
     std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perRetryPolicies;
     std::vector<std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy>> perOperationPolicies;
     perRetryPolicies.emplace_back(std::make_unique<_internal::StorageSwitchToSecondaryPolicy>(
@@ -128,12 +145,16 @@ namespace Azure { namespace Storage { namespace Blobs {
 
     m_batchSubrequestPipeline = _detail::ConstructBatchSubrequestPolicy(nullptr, nullptr, options);
 
+    _internal::BuildStoragePipelineOptions pipelineOptions;
+    pipelineOptions.PackageName = _internal::BlobServicePackageName;
+    pipelineOptions.PackageVersion = _detail::PackageVersion::ToString();
+    pipelineOptions.PrimaryHost = m_serviceUrl.GetHost();
+    pipelineOptions.SecondaryHost = options.SecondaryHostForRetryReads;
+    pipelineOptions.ApiVersion = options.ApiVersion;
+    pipelineOptions.AddDataLocalityPolicy = true;
+
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(
-        options,
-        _internal::BlobServicePackageName,
-        _detail::PackageVersion::ToString(),
-        std::move(perRetryPolicies),
-        std::move(perOperationPolicies));
+        _internal::BuildHttpPipelinePolicies(options, std::move(pipelineOptions)));
   }
 
   BlobContainerClient BlobServiceClient::GetBlobContainerClient(
@@ -144,10 +165,7 @@ namespace Azure { namespace Storage { namespace Blobs {
 
     BlobContainerClient blobContainerClient(blobContainerUrl.GetAbsoluteUrl());
     blobContainerClient.m_pipeline = m_pipeline;
-    blobContainerClient.m_customerProvidedKey = m_customerProvidedKey;
-    blobContainerClient.m_encryptionScope = m_encryptionScope;
-    blobContainerClient.m_uploadValidationOptions = m_uploadValidationOptions;
-    blobContainerClient.m_downloadValidationOptions = m_downloadValidationOptions;
+    blobContainerClient.m_clientConfiguration = m_clientConfiguration;
     blobContainerClient.m_batchRequestPipeline = m_batchRequestPipeline;
     blobContainerClient.m_batchSubrequestPipeline = m_batchSubrequestPipeline;
     return blobContainerClient;

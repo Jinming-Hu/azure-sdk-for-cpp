@@ -6,6 +6,7 @@
 
 #include "azure/core/amqp/internal/message_receiver.hpp"
 
+#include "../../../amqp/private/operation_timeout.hpp"
 #include "../../../models/private/message_impl.hpp"
 #include "../../../models/private/value_impl.hpp"
 #include "azure/core/amqp/internal/link.hpp"
@@ -19,6 +20,7 @@
 
 #include <azure_uamqp_c/message_receiver.h>
 
+#include <chrono>
 #include <memory>
 
 using namespace Azure::Core::Diagnostics::_internal;
@@ -164,6 +166,14 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
 
   void MessageReceiverImpl::OnLinkDetached(Models::_internal::AmqpError const& error)
   {
+    // Log before the open test, for the same reason as the message sender. A
+    // detach during the open leaves m_receiverOpen false, and the condition
+    // that the service sent then reaches no log at all.
+    Log::Stream(Logger::Level::Warning)
+        << "Message receiver link detached. Node: " << m_options.Name
+        << ", open: " << (m_receiverOpen ? "yes" : "no")
+        << ", condition: " << error.Condition.ToString() << ", description: " << error.Description;
+
     if (m_receiverOpen)
     {
       if (m_eventHandler)
@@ -171,11 +181,6 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         m_eventHandler->OnMessageReceiverDisconnected(
             MessageReceiverFactory::CreateFromInternal(shared_from_this()), error);
       }
-
-      // Log that an error occurred.
-      Log::Stream(Logger::Level::Warning)
-          << "Message receiver link detached: " + error.Condition.ToString() << ": "
-          << error.Description;
 
       // Cache the error we received in the OnDetach notification so we can return it to the
       // user on the next receive which fails.
@@ -194,6 +199,21 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
       throw std::runtime_error("Cannot call WaitForIncomingMessage when using an event handler.");
     }
 
+    // Register under the connection lock, so the polling thread cannot deliver
+    // the detach between this call and the wait. That thread also writes
+    // m_savedMessageError, so the waiter reads it under the same lock. The lock
+    // ends before the wait, because a wait that holds it stops the poll.
+    PendingOperationRegistry::Registration registration;
+    {
+      auto lock{m_session->GetConnection()->Lock()};
+      registration = m_session->GetConnection()->GetPendingOperations().Register(
+          [this](Models::_internal::AmqpError const& error) {
+            m_messageQueue.CompleteOperation(
+                nullptr, m_savedMessageError ? m_savedMessageError : error);
+          });
+    }
+
+    // This wait keeps the caller's context, because the caller bounds the poll.
     auto result = m_messageQueue.WaitForResult(context);
     if (result)
     {
@@ -424,19 +444,15 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
       {
         Log::Stream(Logger::Level::Verbose) << "Opening message receiver. Start async";
       }
-
-      // Mark the connection as async so that we can use the async APIs.
-      m_session->GetConnection()->EnableAsyncOperation(true);
     }
+
+    // Mark the connection as async so that we can use the async APIs.
+    m_session->GetConnection()->EnableAsyncOperation(true);
 
     // And add the link to the list of pollable items.
     //
-    // Note that you *cannot* hold any connection or link locks when calling AddPollable. This is
-    // because the the AddPollable function attempts to lock the pollable and the RemovePollable
-    // function blocks until any pollables have completed while holding the pollable lock.
-    //
-    // This can result in a deadlock because the polling thread is also going to acquire the
-    // connection lock resulting in a deadlock.
+    // Do not hold a connection or link lock while registering the link. The polling thread acquires
+    // those locks while it polls an item.
     // If we're not deferring link polling, enable the async operation on the connection.
     if (!m_deferLinkPolling)
     {
@@ -448,58 +464,106 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
   {
     if (m_receiverOpen)
     {
-      if (m_options.EnableTrace)
+      // The teardown must run on every path, because a close that fails leaves the receiver
+      // unusable. CompleteClose() does the teardown. The caller gets the exception after the
+      // teardown.
+      try
       {
-        Log::Stream(Logger::Level::Verbose) << "Lock for Closing message receiver.";
-      }
-
-      AZURE_ASSERT(m_link);
-
-      bool shouldWaitForClose = m_currentState == _internal::MessageReceiverState::Closing
-          || m_currentState == _internal::MessageReceiverState::Open;
-
-      {
-        std::unique_lock<std::mutex> lock{m_mutableState};
-        if (m_linkPollingEnabled)
+        if (m_options.EnableTrace)
         {
-          Common::_detail::GlobalStateHolder::GlobalStateInstance()->RemovePollable(
-              m_link); // This will ensure that the link is cleaned up on the next poll()
-          m_linkPollingEnabled = false;
+          Log::Stream(Logger::Level::Verbose) << "Lock for Closing message receiver.";
+        }
+
+        AZURE_ASSERT(m_link);
+
+        bool shouldWaitForClose = m_currentState == _internal::MessageReceiverState::Closing
+            || m_currentState == _internal::MessageReceiverState::Open;
+
+        {
+          std::unique_lock<std::mutex> lock{m_mutableState};
+          if (m_linkPollingEnabled)
+          {
+            Common::_detail::GlobalStateHolder::GlobalStateInstance()->RemovePollable(
+                m_link); // This will ensure that the link is cleaned up on the next poll()
+            m_linkPollingEnabled = false;
+          }
+        }
+        {
+          auto lock{m_session->GetConnection()->Lock()};
+
+          // Clear messages from the queue.
+          m_messageQueue.Clear();
+          if (messagereceiver_close(m_messageReceiver.get()))
+          {
+            throw std::runtime_error("Could not close message receiver");
+          }
+        }
+
+        // Release the lock so that the polling thread can make forward progress delivering the
+        // detach notification.
+        if (m_options.EnableTrace)
+        {
+          Log::Stream(Logger::Level::Verbose)
+              << "Wait for receiver detach to complete. Current state: " << m_currentState;
+        }
+
+        if (shouldWaitForClose)
+        {
+          // A connection that is gone never delivers the detach. The empty
+          // error keeps this close on its normal return path.
+          auto registration = m_session->GetConnection()->GetPendingOperations().Register(
+              [this](Models::_internal::AmqpError const&) {
+                m_closeQueue.CompleteOperation(Models::_internal::AmqpError{});
+              });
+
+          // At this point, the underlying link is in the "half closed" state.
+          // We need to wait for the link to be fully closed before we can destroy it.
+          Context const closeContext{
+              _detail::ContextWithOperationDeadline(context, std::chrono::system_clock::now())};
+          auto closeResult = m_closeQueue.WaitForResult(closeContext);
+          Models::_internal::AmqpError rv;
+          if (!closeResult)
+          {
+            if (context.IsCancelled())
+            {
+              throw Azure::Core::OperationCancelledException(
+                  "MessageReceiver close operation was cancelled.");
+            }
+
+            rv
+                = {Models::_internal::AmqpErrorCondition::TimeoutError,
+                   "Message receiver close operation timed out.",
+                   {}};
+          }
+          else
+          {
+            rv = std::move(std::get<0>(*closeResult));
+          }
+          if (rv)
+          {
+            throw std::runtime_error(
+                "Message receiver close operation failed: " + rv.Condition.ToString()
+                + " description: " + rv.Description);
+          }
         }
       }
+      catch (...)
       {
-        auto lock{m_session->GetConnection()->Lock()};
-
-        // Clear messages from the queue.
-        m_messageQueue.Clear();
-        if (messagereceiver_close(m_messageReceiver.get()))
-        {
-          throw std::runtime_error("Could not close message receiver");
-        }
+        CompleteClose();
+        throw;
       }
 
-      // Release the lock so that the polling thread can make forward progress delivering the
-      // detach notification.
-      if (m_options.EnableTrace)
-      {
-        Log::Stream(Logger::Level::Verbose)
-            << "Wait for receiver detach to complete. Current state: " << m_currentState;
-      }
+      CompleteClose();
+    }
+  }
 
-      if (shouldWaitForClose)
-      {
-        // At this point, the underlying link is in the "half closed" state.
-        // We need to wait for the link to be fully closed before we can destroy it.
-        auto closeResult = m_closeQueue.WaitForResult(context);
-        if (!closeResult)
-        {
-          throw Azure::Core::OperationCancelledException(
-              "MessageReceiver close operation was cancelled.");
-        }
-      }
-      {
-        auto lock{m_session->GetConnection()->Lock()};
+  void MessageReceiverImpl::CompleteClose() noexcept
+  {
+    {
+      auto lock{m_session->GetConnection()->Lock()};
 
+      if (m_link)
+      {
         // We've received the close, we don't care about the detach event any more.
         if (m_options.EnableTrace)
         {
@@ -511,14 +575,14 @@ namespace Azure { namespace Core { namespace Amqp { namespace _detail {
         // Now that the connection is closed, the link is no longer needed. This will free the link
         m_link.reset();
       }
-      if (m_options.EnableTrace)
-      {
-        Log::Stream(Logger::Level::Verbose) << "Closing message receiver. Stop async";
-      }
-      m_session->GetConnection()->EnableAsyncOperation(false);
-
-      m_receiverOpen = false;
     }
+    if (m_options.EnableTrace)
+    {
+      Log::Stream(Logger::Level::Verbose) << "Closing message receiver. Stop async";
+    }
+    m_session->GetConnection()->EnableAsyncOperation(false);
+
+    m_receiverOpen = false;
   }
 
   std::string MessageReceiverImpl::GetLinkName() const
