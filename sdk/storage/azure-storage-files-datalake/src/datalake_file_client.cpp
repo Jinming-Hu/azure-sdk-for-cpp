@@ -14,6 +14,9 @@
 #include <azure/storage/common/storage_common.hpp>
 #include <azure/storage/common/storage_exception.hpp>
 
+#include <limits>
+#include <stdexcept>
+
 namespace Azure { namespace Storage { namespace Files { namespace DataLake {
 
   DataLakeFileClient DataLakeFileClient::CreateFromConnectionString(
@@ -283,6 +286,77 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     }
     return Azure::Response<Models::DownloadFileResult>(
         std::move(ret), std::move(response.RawResponse));
+  }
+
+  Azure::Response<std::unique_ptr<Azure::Core::IO::BodyStream>> DataLakeFileClient::ReadFromDfs(
+      const ReadFileFromDfsOptions& options,
+      const Azure::Core::Context& context) const
+  {
+    using namespace Azure::Core::Http;
+    Request request(HttpMethod::Get, m_pathUrl, false);
+    request.SetHeader("x-ms-version", m_clientConfiguration.ApiVersion);
+    if (options.Range.HasValue())
+    {
+      const auto& range = options.Range.Value();
+      if (range.Offset < 0
+          || (range.Length.HasValue()
+              && (range.Length.Value() <= 0
+                  || range.Offset
+                      > (std::numeric_limits<int64_t>::max)() - (range.Length.Value() - 1))))
+      {
+        throw std::invalid_argument("Invalid DFS read range.");
+      }
+      auto header = "bytes=" + std::to_string(range.Offset) + "-";
+      if (range.Length.HasValue())
+      {
+        header += std::to_string(range.Offset + (range.Length.Value() - 1));
+      }
+      request.SetHeader("Range", header);
+    }
+
+    const auto& conditions = options.AccessConditions;
+    if (conditions.IfMatch.HasValue())
+    {
+      request.SetHeader("If-Match", conditions.IfMatch.ToString());
+    }
+    if (conditions.IfNoneMatch.HasValue())
+    {
+      request.SetHeader("If-None-Match", conditions.IfNoneMatch.ToString());
+    }
+    if (conditions.IfModifiedSince.HasValue())
+    {
+      request.SetHeader(
+          "If-Modified-Since",
+          conditions.IfModifiedSince.Value().ToString(DateTime::DateFormat::Rfc1123));
+    }
+    if (conditions.IfUnmodifiedSince.HasValue())
+    {
+      request.SetHeader(
+          "If-Unmodified-Since",
+          conditions.IfUnmodifiedSince.Value().ToString(DateTime::DateFormat::Rfc1123));
+    }
+    if (conditions.LeaseId.HasValue())
+    {
+      request.SetHeader("x-ms-lease-id", conditions.LeaseId.Value());
+    }
+    if (m_clientConfiguration.CustomerProvidedKey.HasValue())
+    {
+      const auto& key = m_clientConfiguration.CustomerProvidedKey.Value();
+      request.SetHeader("x-ms-encryption-key", key.Key);
+      request.SetHeader(
+          "x-ms-encryption-key-sha256", Azure::Core::Convert::Base64Encode(key.KeyHash));
+      request.SetHeader("x-ms-encryption-algorithm", key.Algorithm.ToString());
+    }
+
+    auto response = m_pipeline->Send(request, context);
+    const auto status = response->GetStatusCode();
+    if (status != HttpStatusCode::Ok && status != HttpStatusCode::PartialContent)
+    {
+      throw StorageException::CreateFromResponse(std::move(response));
+    }
+    auto body = response->ExtractBodyStream();
+    return Azure::Response<std::unique_ptr<Azure::Core::IO::BodyStream>>(
+        std::move(body), std::move(response));
   }
 
   Azure::Response<Models::UploadFileFromResult> DataLakeFileClient::UploadFrom(

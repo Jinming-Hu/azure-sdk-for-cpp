@@ -5,7 +5,6 @@
 
 #include "azure/storage/blobs/blob_batch.hpp"
 #include "private/package_version.hpp"
-#include "private/session_authentication_policy.hpp"
 
 #include <azure/core/http/policies/policy.hpp>
 #include <azure/storage/common/crypt.hpp>

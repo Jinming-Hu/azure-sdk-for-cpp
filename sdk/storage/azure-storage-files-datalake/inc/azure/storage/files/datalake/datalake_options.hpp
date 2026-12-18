@@ -230,7 +230,10 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
     Azure::Nullable<TransferValidationOptions> DownloadValidationOptions;
 
     /**
-     * @brief Configures persisted session authentication for Blob endpoint download requests.
+     * @brief Configures persisted session authentication for Blob endpoint requests and for DFS
+     * endpoint GET and HEAD path requests, such as
+     * #Azure::Storage::Files::DataLake::DataLakeFileClient::ReadFromDfs and Get Access Control
+     * List.
      */
     SessionOptions Session;
   };
@@ -888,6 +891,18 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
      * https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-userprincipalname#what-is-userprincipalname
      */
     Nullable<bool> IncludeUserPrincipalName;
+  };
+
+  /**
+   * @brief Optional parameters for DataLakeFileClient::ReadFromDfs.
+   */
+  struct ReadFileFromDfsOptions final
+  {
+    /** @brief The byte range to read. By default, reads the whole file. */
+    Azure::Nullable<Core::Http::HttpRange> Range;
+
+    /** @brief The conditions under which the file can be read. */
+    PathAccessConditions AccessConditions;
   };
 
   /**

@@ -21,6 +21,9 @@ namespace Azure { namespace Storage { namespace Test {
       std::string Host;
       std::string Authorization;
       std::string Component;
+      std::string Path;
+      Azure::Core::CaseInsensitiveMap Headers;
+      bool Buffered;
     };
 
     struct SessionTestState final
@@ -98,7 +101,10 @@ namespace Azure { namespace Storage { namespace Test {
             {request.GetMethod(),
              request.GetUrl().GetHost(),
              authorization.HasValue() ? authorization.Value() : std::string(),
-             component == query.end() ? std::string() : component->second});
+             component == query.end() ? std::string() : component->second,
+             request.GetUrl().GetPath(),
+             request.GetHeaders(),
+             request.ShouldBufferResponse()});
 
         if (request.GetMethod() == Azure::Core::Http::HttpMethod::Post && component != query.end()
             && component->second == "session")
@@ -125,10 +131,24 @@ namespace Azure { namespace Storage { namespace Test {
           return response;
         }
 
+        if (request.GetMethod() == Azure::Core::Http::HttpMethod::Get
+            && request.GetHeader("Range").HasValue())
+        {
+          auto response = CreateResponse(
+              Azure::Core::Http::HttpStatusCode::PartialContent, "Partial Content", {'f', 's'});
+          response->SetHeader("Content-Range", "bytes 1-2/3");
+          response->SetHeader("Content-Length", "2");
+          return response;
+        }
+
         auto response = CreateResponse(Azure::Core::Http::HttpStatusCode::Ok, "OK");
         response->SetHeader("Content-Length", "0");
         response->SetHeader("x-ms-creation-time", "Mon, 01 Jan 2024 00:00:00 GMT");
         response->SetHeader("x-ms-server-encrypted", "true");
+        response->SetHeader("x-ms-owner", "owner");
+        response->SetHeader("x-ms-group", "group");
+        response->SetHeader("x-ms-permissions", "rwx------");
+        response->SetHeader("x-ms-acl", "user::rwx");
         return response;
       }
 
@@ -181,7 +201,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->Requests[1].Authorization.find("Session "), 0U);
   }
 
-  TEST(DataLakeSessionAuthenticationTest, DfsOperationsUseBearer)
+  TEST(DataLakeSessionAuthenticationTest, DfsWritesUseBearerAndHeadsUseSession)
   {
     auto state = std::make_shared<SessionTestState>();
     Files::DataLake::DataLakeFileClient client(
@@ -190,11 +210,110 @@ namespace Azure { namespace Storage { namespace Test {
         CreateSessionOptions(state));
 
     EXPECT_NO_THROW(client.Create());
+    EXPECT_NO_THROW(client.GetAccessControlList());
 
-    ASSERT_EQ(state->Requests.size(), 1U);
+    ASSERT_EQ(state->Requests.size(), 3U);
     EXPECT_EQ(state->Requests[0].Method, Azure::Core::Http::HttpMethod::Put);
     EXPECT_EQ(state->Requests[0].Host, "account.dfs.core.windows.net");
     EXPECT_EQ(state->Requests[0].Authorization.find("Bearer "), 0U);
+    EXPECT_EQ(state->Requests[1].Method, Azure::Core::Http::HttpMethod::Post);
+    EXPECT_EQ(state->Requests[1].Component, "session");
+    EXPECT_EQ(state->Requests[2].Method, Azure::Core::Http::HttpMethod::Head);
+    EXPECT_EQ(state->Requests[2].Host, "account.dfs.core.windows.net");
+    EXPECT_EQ(state->Requests[2].Authorization.find("Session session-token:"), 0U);
+  }
+
+  TEST(DataLakeSessionAuthenticationTest, NativeDfsReadStreamsRangeAndUsesSession)
+  {
+    auto state = std::make_shared<SessionTestState>();
+    Files::DataLake::DataLakeFileClient client(
+        "https://account.dfs.core.windows.net/filesystem/child/file",
+        std::make_shared<SessionTestCredential>(),
+        CreateSessionOptions(state));
+    Files::DataLake::ReadFileFromDfsOptions options;
+    options.Range = Azure::Core::Http::HttpRange{1, 2};
+    options.AccessConditions.IfMatch = Azure::ETag("\"etag\"");
+
+    auto response = client.ReadFromDfs(options);
+    EXPECT_EQ(response.Value->ReadToEnd(), (std::vector<uint8_t>{'f', 's'}));
+    EXPECT_EQ(response.RawResponse->GetHeaders().at("Content-Range"), "bytes 1-2/3");
+
+    ASSERT_EQ(state->Requests.size(), 2U);
+    EXPECT_EQ(state->Requests[0].Method, Azure::Core::Http::HttpMethod::Post);
+    EXPECT_EQ(state->Requests[0].Host, "account.dfs.core.windows.net");
+    EXPECT_EQ(state->Requests[0].Path, "filesystem");
+    EXPECT_EQ(state->Requests[0].Component, "session");
+    EXPECT_EQ(state->Requests[0].Authorization, "Bearer bearer-token");
+    const auto& request = state->Requests[1];
+    EXPECT_EQ(request.Method, Azure::Core::Http::HttpMethod::Get);
+    EXPECT_EQ(request.Host, "account.dfs.core.windows.net");
+    EXPECT_EQ(request.Path, "filesystem/child/file");
+    EXPECT_TRUE(request.Component.empty());
+    EXPECT_FALSE(request.Buffered);
+    EXPECT_EQ(request.Authorization.find("Session session-token:"), 0U);
+    EXPECT_EQ(request.Headers.at("Range"), "bytes=1-2");
+    EXPECT_EQ(request.Headers.at("If-Match"), "\"etag\"");
+  }
+
+  TEST(DataLakeSessionAuthenticationTest, ProvidedBlobCacheLeavesDfsReadOnBearer)
+  {
+    auto state = std::make_shared<SessionTestState>();
+    auto credential = std::make_shared<SessionTestCredential>();
+    auto options = CreateSessionOptions(state);
+    Blobs::BlobClientOptions cacheOptions;
+    cacheOptions.Transport.Transport = options.Transport.Transport;
+    cacheOptions.Session.AccountName = "account";
+    options.Session.Cache = std::make_shared<Blobs::TokenCredentialSessionCache>(
+        "https://account.blob.core.windows.net", credential, cacheOptions);
+    Files::DataLake::DataLakeFileClient client(
+        "https://account.dfs.core.windows.net/filesystem/file", credential, options);
+
+    EXPECT_NO_THROW(client.ReadFromDfs().Value->ReadToEnd());
+    EXPECT_NO_THROW(client.Download());
+
+    // The provided cache is bound to the Blob endpoint, so only Blob requests use the session.
+    ASSERT_EQ(state->Requests.size(), 3U);
+    EXPECT_EQ(state->Requests[0].Host, "account.dfs.core.windows.net");
+    EXPECT_EQ(state->Requests[0].Authorization.find("Bearer "), 0U);
+    EXPECT_EQ(state->Requests[1].Host, "account.blob.core.windows.net");
+    EXPECT_EQ(state->Requests[1].Component, "session");
+    EXPECT_EQ(state->Requests[2].Host, "account.blob.core.windows.net");
+    EXPECT_EQ(state->Requests[2].Authorization.find("Session session-token:"), 0U);
+  }
+
+  TEST(DataLakeSessionAuthenticationTest, NativeDfsReadFromServiceClientUsesSession)
+  {
+    auto state = std::make_shared<SessionTestState>();
+    Files::DataLake::DataLakeServiceClient serviceClient(
+        "https://account.dfs.core.windows.net",
+        std::make_shared<SessionTestCredential>(),
+        CreateSessionOptions(state));
+    auto client = serviceClient.GetFileSystemClient("filesystem").GetFileClient("file");
+
+    EXPECT_NO_THROW(client.ReadFromDfs().Value->ReadToEnd());
+
+    ASSERT_EQ(state->Requests.size(), 2U);
+    EXPECT_EQ(state->Requests[0].Host, "account.dfs.core.windows.net");
+    EXPECT_EQ(state->Requests[0].Component, "session");
+    EXPECT_EQ(state->Requests[1].Host, "account.dfs.core.windows.net");
+    EXPECT_EQ(state->Requests[1].Authorization.find("Session session-token:"), 0U);
+  }
+
+  TEST(DataLakeSessionAuthenticationTest, NativeDfsReadUsesBearerWhenSessionDisabled)
+  {
+    auto state = std::make_shared<SessionTestState>();
+    auto options = CreateSessionOptions(state);
+    options.Session.Mode = Blobs::SessionMode::Disabled;
+    Files::DataLake::DataLakeFileClient client(
+        "https://account.dfs.core.windows.net/filesystem/file",
+        std::make_shared<SessionTestCredential>(),
+        options);
+
+    EXPECT_NO_THROW(client.ReadFromDfs().Value->ReadToEnd());
+
+    ASSERT_EQ(state->Requests.size(), 1U);
+    EXPECT_EQ(state->Requests[0].Host, "account.dfs.core.windows.net");
+    EXPECT_EQ(state->Requests[0].Authorization, "Bearer bearer-token");
   }
 
   TEST(DataLakeSessionAuthenticationTest, RenamedClientRetainsBlobSessionPipeline)
@@ -220,8 +339,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->Requests[2].Authorization.find("Session "), 0U);
   }
 
-  class DataLakeSessionAuthenticationRecordedTest : public DataLakeFileClientTest {
-  };
+  class DataLakeSessionAuthenticationRecordedTest : public DataLakeFileClientTest {};
 
   TEST_F(DataLakeSessionAuthenticationRecordedTest, DownloadUsesSessionAuthentication_PLAYBACKONLY_)
   {
@@ -237,8 +355,9 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(sessionRequestCount->load(), 1);
     EXPECT_EQ(credential->GetTokenCount(), 1);
     EXPECT_NO_THROW(client.GetProperties());
+    // Get Properties is a Blob HEAD, which reuses the session without a new bearer token.
     EXPECT_EQ(sessionRequestCount->load(), 1);
-    EXPECT_EQ(credential->GetTokenCount(), 2);
+    EXPECT_EQ(credential->GetTokenCount(), 1);
   }
 
 }}} // namespace Azure::Storage::Test

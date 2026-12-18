@@ -79,7 +79,6 @@ set(
     src/private/data_locality.hpp
     src/private/package_version.hpp
     src/private/session_authentication_policy.cpp
-    src/private/session_authentication_policy.hpp
     src/private/token_credential_session_cache.cpp
     src/private/token_credential_session_cache.hpp
     src/rest_client.cpp

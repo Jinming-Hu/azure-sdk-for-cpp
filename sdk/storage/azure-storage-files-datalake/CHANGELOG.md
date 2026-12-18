@@ -4,6 +4,10 @@
 
 ### Features Added
 
+- Added the temporary `DataLakeFileClient::ReadFromDfs()` preview API for native DFS file reads.
+- Opt-in session authentication now also applies to DFS endpoint path reads and HEAD requests
+  (such as Get Access Control List).
+
 ### Breaking Changes
 
 ### Bugs Fixed

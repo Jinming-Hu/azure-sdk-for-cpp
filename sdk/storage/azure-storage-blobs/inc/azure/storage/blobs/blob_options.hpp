@@ -8,6 +8,7 @@
 #include <azure/core/credentials/credentials.hpp>
 #include <azure/core/datetime.hpp>
 #include <azure/core/http/http.hpp>
+#include <azure/core/http/policies/policy.hpp>
 #include <azure/core/internal/client_options.hpp>
 #include <azure/core/internal/extendable_enumeration.hpp>
 #include <azure/core/match_conditions.hpp>
@@ -54,7 +55,10 @@ namespace Azure { namespace Storage { namespace Blobs {
     /**
      * @brief Prefers session authentication for eligible requests.
      *
-     * @note Requests without a usable cached session will wait for an in-flight acquisition, 
+     * Eligible operations include downloading a blob, getting blob properties, uploading a block
+     * blob, staging a block, and committing a block list.
+     *
+     * @note Requests without a usable cached session will wait for an in-flight acquisition,
      * if one exists (for the same container within the same cache)
      * rather than immediately falling back to bearer authentication.
      * Bearer authentication is used when session acquisition is temporarily unavailable,
@@ -88,6 +92,11 @@ namespace Azure { namespace Storage { namespace Blobs {
      * When unset, each independently constructed client creates its own cache. Clients derived
      * from that client share its cache. For custom endpoints, both Cache and AccountName must be
      * specified.
+     *
+     * A cache only serves requests to the host of the service URL it was created for. If a
+     * Data Lake client is given a cache, it is used for both the Blob and DFS endpoints, so only
+     * requests to the cache's host use session authentication; the others use bearer
+     * authentication.
      */
     std::shared_ptr<SessionCache> Cache;
   };
@@ -422,6 +431,25 @@ namespace Azure { namespace Storage { namespace Blobs {
 
     ~TokenCredentialSessionCache() override;
   };
+
+  namespace _detail {
+    struct TokenAuthenticationPolicies final
+    {
+      std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy> TokenAuthPolicy;
+      std::unique_ptr<Azure::Core::Http::Policies::HttpPolicy> FinalAuthPolicy;
+    };
+
+    /**
+     * Creates the token authentication policies for a client pipeline. Also used by Data Lake DFS
+     * pipelines.
+     */
+    TokenAuthenticationPolicies CreateTokenAuthenticationPolicies(
+        const std::string& clientUrl,
+        std::shared_ptr<const Azure::Core::Credentials::TokenCredential> credential,
+        Azure::Core::Credentials::TokenRequestContext tokenRequestContext,
+        bool enableTenantDiscovery,
+        const BlobClientOptions& options);
+  } // namespace _detail
 
   /**
    * @brief Optional parameters for #Azure::Storage::Blobs::BlobServiceClient::ListBlobContainers.

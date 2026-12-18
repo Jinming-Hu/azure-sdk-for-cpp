@@ -190,6 +190,20 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
         const Azure::Core::Context& context = Azure::Core::Context()) const;
 
     /**
+     * @brief Streams file contents using the native DFS Path Read operation.
+     * @param options Optional byte range and access conditions.
+     * @param context Context for cancelling the operation.
+     * @return The file body stream and the raw DFS response.
+     * @remark This is a temporary preview API. Unlike #Download, it sends the request to the
+     * DFS endpoint. When session authentication is enabled for a token-authenticated client, the
+     * request is signed with a session created through the DFS endpoint, or through the endpoint
+     * of the cache provided in SessionOptions::Cache.
+     */
+    Azure::Response<std::unique_ptr<Azure::Core::IO::BodyStream>> ReadFromDfs(
+        const ReadFileFromDfsOptions& options = ReadFileFromDfsOptions(),
+        const Azure::Core::Context& context = Azure::Core::Context()) const;
+
+    /**
      * @brief Creates a new file, or updates the content of an existing file. Updating
      * an existing file overwrites any existing metadata on the file.
      * @param buffer A memory buffer containing the content to upload.

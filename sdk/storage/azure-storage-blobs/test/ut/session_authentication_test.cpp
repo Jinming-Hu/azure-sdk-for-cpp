@@ -67,6 +67,7 @@ namespace Azure { namespace Storage { namespace Test {
       std::vector<std::string> CreateSessionVersions;
       std::vector<std::string> AuthorizationHeaders;
       std::vector<std::string> DownloadHosts;
+      std::vector<std::vector<uint8_t>> PutRequestBodies;
       std::vector<bool> SessionSignaturesValid;
       bool MutatedDownloadObserved = false;
       std::list<std::vector<uint8_t>> ResponseBodies;
@@ -136,6 +137,13 @@ namespace Azure { namespace Storage { namespace Test {
         }
         m_state->DownloadHosts.emplace_back(request.GetUrl().GetHost());
 
+        const auto component = query.find("comp");
+        const bool isPut = request.GetMethod() == Azure::Core::Http::HttpMethod::Put;
+        if (isPut && request.GetBodyStream())
+        {
+          m_state->PutRequestBodies.emplace_back(request.GetBodyStream()->ReadToEnd());
+        }
+
         if (m_state->RejectFirstSessionRequest && !m_state->RejectedSessionRequest
             && authorization.HasValue() && authorization.Value().find("Session ") == 0)
         {
@@ -176,8 +184,13 @@ namespace Azure { namespace Storage { namespace Test {
           body = encoded.ReadToEnd();
         }
         const auto bodyLength = body.size();
-        auto response
-            = CreateResponse(Azure::Core::Http::HttpStatusCode::Ok, "OK", std::move(body));
+        const bool isUpload = isPut
+            && (request.GetHeader("x-ms-blob-type").HasValue()
+                || (component != query.end()
+                    && (component->second == "block" || component->second == "blocklist")));
+        auto response = isUpload
+            ? CreateResponse(Azure::Core::Http::HttpStatusCode::Created, "Created")
+            : CreateResponse(Azure::Core::Http::HttpStatusCode::Ok, "OK", std::move(body));
         response->SetHeader("Content-Length", std::to_string(bodyLength));
         if (structuredBody.HasValue())
         {
@@ -316,6 +329,38 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(credential->GetTokenCount, 1);
   }
 
+  TEST(SessionAuthenticationTest, SharesSessionBetweenPropertiesUploadsAndDownload)
+  {
+    auto credential = std::make_shared<SessionTestCredential>();
+    auto state = std::make_shared<SessionTestState>();
+    Blobs::BlobClientOptions options;
+    EnableSessions(options, state);
+
+    Blobs::BlockBlobClient client(
+        "https://account.blob.core.windows.net/container/blob", credential, options);
+    const std::string blockId = "YmxvY2s=";
+    const std::vector<uint8_t> content{'b', 'l', 'o', 'b'};
+    Azure::Core::IO::MemoryBodyStream uploadBody(content);
+    Azure::Core::IO::MemoryBodyStream blockBody(content);
+
+    EXPECT_NO_THROW(client.Upload(uploadBody));
+    EXPECT_NO_THROW(client.StageBlock(blockId, blockBody));
+    EXPECT_NO_THROW(client.CommitBlockList({blockId}));
+    EXPECT_NO_THROW(client.GetProperties());
+    EXPECT_NO_THROW(client.WithSnapshot("2024-01-01T00:00:00Z").GetProperties());
+    EXPECT_NO_THROW(client.WithVersionId("2024-01-01T00:00:00Z").GetProperties());
+    EXPECT_NO_THROW(client.Download());
+
+    ASSERT_EQ(state->CreateSessionContainers.size(), 1U);
+    ASSERT_EQ(state->AuthorizationHeaders.size(), 8U);
+    for (size_t i = 1; i < state->AuthorizationHeaders.size(); ++i)
+    {
+      EXPECT_EQ(state->AuthorizationHeaders[i].find("Session token-container:"), 0U);
+    }
+    EXPECT_EQ(state->SessionSignaturesValid, std::vector<bool>(7, true));
+    EXPECT_EQ(credential->GetTokenCount, 1);
+  }
+
   TEST(SessionAuthenticationTest, SignsAfterUserPerRetryPolicies)
   {
     auto credential = std::make_shared<SessionTestCredential>();
@@ -410,6 +455,28 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(state->AuthorizationHeaders[1].find("Session token-container:"), 0U);
     EXPECT_EQ(state->AuthorizationHeaders[2].find("Session "), std::string::npos);
     EXPECT_EQ(credential->GetTokenCount, 2);
+  }
+
+  TEST(SessionAuthenticationTest, UploadRewindsBodyWhenFallingBackToBearer)
+  {
+    auto credential = std::make_shared<SessionTestCredential>();
+    auto state = std::make_shared<SessionTestState>();
+    state->RejectFirstSessionRequest = true;
+    Blobs::BlobClientOptions options;
+    EnableSessions(options, state);
+
+    Blobs::BlockBlobClient client(
+        "https://account.blob.core.windows.net/container/blob", credential, options);
+    const std::vector<uint8_t> content{'b', 'l', 'o', 'b'};
+    Azure::Core::IO::MemoryBodyStream uploadBody(content);
+    EXPECT_NO_THROW(client.Upload(uploadBody));
+
+    ASSERT_EQ(state->AuthorizationHeaders.size(), 3U);
+    EXPECT_EQ(state->AuthorizationHeaders[1].find("Session token-container:"), 0U);
+    EXPECT_EQ(state->AuthorizationHeaders[2].find("Bearer "), 0U);
+    ASSERT_EQ(state->PutRequestBodies.size(), 2U);
+    EXPECT_EQ(state->PutRequestBodies[0], content);
+    EXPECT_EQ(state->PutRequestBodies[1], content);
   }
 
   TEST(SessionAuthenticationTest, UsesBearerOnSecondaryHost)
@@ -679,7 +746,7 @@ namespace Azure { namespace Storage { namespace Test {
     EXPECT_EQ(credential->GetTokenCount, 1);
   }
 
-  TEST(SessionAuthenticationTest, NonGetRequestsUseBearerWithoutCreatingSession)
+  TEST(SessionAuthenticationTest, IneligibleWritesUseBearerWithoutCreatingSession)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();
@@ -687,18 +754,22 @@ namespace Azure { namespace Storage { namespace Test {
     EnableSessions(options, state);
     options.Session.AccountName = "account";
 
-    Blobs::BlobClient client(
+    Blobs::BlockBlobClient client(
         "https://account.blob.core.windows.net/container/blob", credential, options);
-    EXPECT_NO_THROW(client.GetProperties());
     EXPECT_NO_THROW(client.SetMetadata({{"key", "value"}}));
+    const std::string sourceUri = "https://account.blob.core.windows.net/container/source";
+    EXPECT_NO_THROW(client.UploadFromUri(sourceUri));
+    EXPECT_NO_THROW(client.StageBlockFromUri("YmxvY2s=", sourceUri));
 
     EXPECT_TRUE(state->CreateSessionContainers.empty());
-    ASSERT_EQ(state->AuthorizationHeaders.size(), 2U);
-    EXPECT_EQ(state->AuthorizationHeaders[0].find("Bearer "), 0U);
-    EXPECT_EQ(state->AuthorizationHeaders[1].find("Bearer "), 0U);
+    ASSERT_EQ(state->AuthorizationHeaders.size(), 3U);
+    for (const auto& authorization : state->AuthorizationHeaders)
+    {
+      EXPECT_EQ(authorization.find("Bearer "), 0U);
+    }
   }
 
-  TEST(SessionAuthenticationTest, SubresourceGetUsesBearerWithoutCreatingSession)
+  TEST(SessionAuthenticationTest, ContainerPropertiesAndTagsUseBearerWithoutCreatingSession)
   {
     auto credential = std::make_shared<SessionTestCredential>();
     auto state = std::make_shared<SessionTestState>();

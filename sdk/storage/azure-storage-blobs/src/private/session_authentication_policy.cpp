@@ -1,12 +1,13 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-#include "session_authentication_policy.hpp"
-
 #include "token_credential_session_cache.hpp"
 
+#include <azure/core/io/body_stream.hpp>
+#include <azure/storage/blobs/blob_options.hpp>
 #include <azure/storage/common/internal/constants.hpp>
 #include <azure/storage/common/internal/shared_key_policy.hpp>
+#include <azure/storage/common/internal/storage_bearer_token_auth.hpp>
 #include <azure/storage/common/internal/storage_url.hpp>
 
 #include <stdexcept>
@@ -74,27 +75,21 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
   private:
     std::shared_ptr<TokenCredentialSessionCache> m_cache;
 
-    bool IsRequestEligible(
-        const Azure::Core::Http::Request& request,
-        const Azure::Core::Url& requestUrl) const
+    bool IsRequestEligible(Azure::Core::Http::Request& request, const Azure::Core::Url& requestUrl)
+        const
     {
-      if (request.GetMethod() != Azure::Core::Http::HttpMethod::Get)
-      {
-        return false;
-      }
+      using Azure::Core::Http::HttpMethod;
 
+      // Sessions are scoped to the endpoint the cache was created for (Blob or DFS); requests to
+      // any other host, such as a secondary endpoint, are ineligible.
       const auto& serviceUrl = m_cache->GetServiceUrl();
       if (requestUrl.GetHost() != serviceUrl.GetHost())
       {
         return false;
       }
 
-      const auto query = requestUrl.GetQueryParameters();
-      if (query.count("comp") != 0 || query.count("restype") != 0)
-      {
-        return false;
-      }
-
+      // Find the container and blob segments, accounting for path-style service URLs. A request
+      // must target a blob, not the service or container itself.
       const auto& path = requestUrl.GetPath();
       const auto& servicePath = serviceUrl.GetPath();
       size_t start = 0;
@@ -107,11 +102,43 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         ++start;
       }
       const auto containerEnd = path.find('/', start);
-      if (containerEnd == std::string::npos || containerEnd == start)
+      if (containerEnd == std::string::npos || containerEnd == start
+          || containerEnd + 1 == path.size())
       {
         return false;
       }
-      return containerEnd + 1 < path.size();
+
+      // Container-scoped operations are not eligible for a blob session.
+      const auto query = requestUrl.GetQueryParameters();
+      if (query.count("restype") != 0)
+      {
+        return false;
+      }
+
+      const auto component = query.find("comp");
+      const auto& method = request.GetMethod();
+      if (method == HttpMethod::Get || method == HttpMethod::Head)
+      {
+        // Plain GET (Get Blob, DFS Path Read) and HEAD (Get Blob Properties, DFS Get Properties
+        // including `action=getAccessControl`/`getStatus`) requests address the path itself.
+        return component == query.end();
+      }
+
+      // Only block-blob writes are eligible. Require a body to exclude copy-from-URL operations,
+      // which use the same PUT routes but have no request body.
+      if (method != HttpMethod::Put || request.GetBodyStream() == nullptr
+          || request.GetHeader("x-ms-copy-source").HasValue())
+      {
+        return false;
+      }
+      if (component != query.end())
+      {
+        // Put Block and Put Block List are distinguished by their `comp` query parameter.
+        return component->second == "block" || component->second == "blocklist";
+      }
+      // A PUT without `comp` is Put Blob only when it explicitly creates a block blob.
+      const auto blobType = request.GetHeader("x-ms-blob-type");
+      return blobType.HasValue() && blobType.Value() == "BlockBlob";
     }
 
     std::unique_ptr<Azure::Core::Http::RawResponse> AuthorizeAndSendRequest(
@@ -148,6 +175,11 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
       }
 
       m_cache->InvalidateSession(sessionRequestContext, session.Value());
+      // The bearer fallback runs within the same retry-policy attempt.
+      if (auto bodyStream = request.GetBodyStream())
+      {
+        bodyStream->Rewind();
+      }
       request.RemoveHeader(Azure::Storage::_internal::HttpHeaderAuthorization);
       return StorageBearerTokenAuthenticationPolicy::AuthorizeAndSendRequest(
           request, nextPolicy, context);

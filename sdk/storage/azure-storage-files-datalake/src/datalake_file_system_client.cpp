@@ -98,9 +98,14 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
           options.Audience.HasValue()
               ? _internal::GetDefaultScopeForAudience(options.Audience.Value().ToString())
               : _internal::StorageScope);
-      pipelineOptions.TokenAuthPolicy
-          = std::make_unique<_internal::StorageBearerTokenAuthenticationPolicy>(
-              credential, tokenContext, options.EnableTenantDiscovery);
+      auto authPolicies = Blobs::_detail::CreateTokenAuthenticationPolicies(
+          m_fileSystemUrl.GetAbsoluteUrl(),
+          credential,
+          tokenContext,
+          options.EnableTenantDiscovery,
+          _detail::GetBlobClientOptions(options));
+      pipelineOptions.TokenAuthPolicy = std::move(authPolicies.TokenAuthPolicy);
+      pipelineOptions.SharedKeyAuthPolicy = std::move(authPolicies.FinalAuthPolicy);
     }
 
     m_pipeline = std::make_shared<Azure::Core::Http::_internal::HttpPipeline>(

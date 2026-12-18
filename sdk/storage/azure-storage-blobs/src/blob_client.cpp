@@ -8,7 +8,6 @@
 #include "azure/storage/blobs/page_blob_client.hpp"
 #include "private/data_locality.hpp"
 #include "private/package_version.hpp"
-#include "private/session_authentication_policy.hpp"
 
 #include <azure/core/azure_assert.hpp>
 #include <azure/core/http/policies/policy.hpp>

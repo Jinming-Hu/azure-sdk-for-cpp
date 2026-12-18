@@ -4,6 +4,9 @@
 
 ### Features Added
 
+- Added opt-in session authentication for Get Blob Properties, Put Blob (block blobs), Put Block,
+  and Put Block List.
+
 ### Breaking Changes
 
 ### Bugs Fixed
