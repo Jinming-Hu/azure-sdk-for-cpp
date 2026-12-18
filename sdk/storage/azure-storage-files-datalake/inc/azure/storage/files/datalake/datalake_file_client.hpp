@@ -196,8 +196,8 @@ namespace Azure { namespace Storage { namespace Files { namespace DataLake {
      * @return The file body stream and the raw DFS response.
      * @remark This is a temporary preview API. Unlike #Download, it sends the request to the
      * DFS endpoint. When session authentication is enabled for a token-authenticated client, the
-     * request is signed with a session created through the DFS endpoint, or through the endpoint
-     * of the cache provided in SessionOptions::Cache.
+     * request is signed with a session created through the DFS endpoint, or falls back to bearer
+     * authentication if SessionOptions::Cache is bound to a different host.
      */
     Azure::Response<std::unique_ptr<Azure::Core::IO::BodyStream>> ReadFromDfs(
         const ReadFileFromDfsOptions& options = ReadFileFromDfsOptions(),

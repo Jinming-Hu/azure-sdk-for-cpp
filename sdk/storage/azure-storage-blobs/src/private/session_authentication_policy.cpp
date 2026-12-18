@@ -124,10 +124,9 @@ namespace Azure { namespace Storage { namespace Blobs { namespace _detail {
         return component == query.end();
       }
 
-      // Only block-blob writes are eligible. Require a body to exclude copy-from-URL operations,
-      // which use the same PUT routes but have no request body.
-      if (method != HttpMethod::Put || request.GetBodyStream() == nullptr
-          || request.GetHeader("x-ms-copy-source").HasValue())
+      // Only block-blob writes are eligible. Exclude copy-from-URL operations, which use the same
+      // PUT routes with `x-ms-copy-source`.
+      if (method != HttpMethod::Put || request.GetHeader("x-ms-copy-source").HasValue())
       {
         return false;
       }
